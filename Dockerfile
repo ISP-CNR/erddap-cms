@@ -18,8 +18,7 @@ RUN grep -q '^ERDDAP_CONFIG=$(env ' /usr/local/tomcat/bin/setenv.sh \
 
 # make tomcat access logs print the X-Forwarded-For header to get the real client IP instead of the reverse proxy one.
 COPY custom/server.xml /usr/local/tomcat/conf/server.xml
-# to read MySQL databases with EDDTableFromDatabase, add the MySQL JDBC driver here:
-# COPY custom/mysql-connector-java.jar /usr/local/tomcat/webapps/erddap/WEB-INF/lib/mysql-connector-java.jar
+# COPY custom/mysql-connector-java.jar /usr/local/tomcat/webapps/erddap/WEB-INF/lib/mysql-connector-java.jar  (not published)
 COPY custom/datasets_xml_parts /datasets_xml_parts
 
 # since I renamed the logo from noaab.png to logo.png in the datasets.xml, to prevent a "File not found" error I will rename this file

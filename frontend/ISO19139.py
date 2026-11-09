@@ -152,6 +152,35 @@ class ISO19139:
     self.mydict["gmd:MD_Metadata"]["gmd:distributionInfo"]["gmd:MD_Distribution"]["gmd:distributor"]["gmd:MD_Distributor"]["gmd:distributorContact"]["gmd:CI_ResponsibleParty"]["gmd:contactInfo"]["gmd:CI_Contact"]["gmd:onlineResource"]["gmd:CI_OnlineResource"]["gmd:linkage"]["gmd:URL"] = url
     self.mydict["gmd:MD_Metadata"]["gmd:distributionInfo"]["gmd:MD_Distribution"]["gmd:distributor"]["gmd:MD_Distributor"]["gmd:distributorContact"]["gmd:CI_ResponsibleParty"]["gmd:contactInfo"]["gmd:CI_Contact"]["gmd:onlineResource"]["gmd:CI_OnlineResource"]["gmd:name"]["gco:CharacterString"] = url_name
 
+  LICENSE_INFO = {
+    "CC0-1.0": ("CC0 1.0 Universal (Public Domain Dedication)", "https://creativecommons.org/publicdomain/zero/1.0/"),
+    "CC-BY-4.0": ("Creative Commons CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"),
+    "CC-BY-SA-4.0": ("Creative Commons CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/"),
+    "CC-BY-NC-4.0": ("Creative Commons CC BY-NC 4.0", "https://creativecommons.org/licenses/by-nc/4.0/"),
+    "CC-BY-NC-SA-4.0": ("Creative Commons CC BY-NC-SA 4.0", "https://creativecommons.org/licenses/by-nc-sa/4.0/"),
+  }
+
+  def license(self, value):
+    # value is ERDDAP's own `license` global attribute - one of the CC codes
+    # the CMS's creation form now offers, or (for datasets created before that,
+    # or hand-edited since) arbitrary free text / ERDDAP's own "[standard]"
+    # disclaimer keyword. The static template this class starts from always
+    # hardcoded CC BY-NC-SA 4.0 here, regardless of what the dataset actually
+    # declared - write the real value instead. Known CC codes get a proper
+    # Creative Commons URL (gmx:Anchor, same shape the template always used);
+    # anything else is written as plain text, since there's no reliable URL
+    # for free text or "[standard]".
+    legal_constraints = self.mydict["gmd:MD_Metadata"]["gmd:identificationInfo"]["gmd:MD_DataIdentification"]["gmd:resourceConstraints"]["gmd:MD_LegalConstraints"]
+    if value in self.LICENSE_INFO:
+      name, url = self.LICENSE_INFO[value]
+      legal_constraints["gmd:useLimitation"] = {
+        "gmx:Anchor": {"@xlink:href": url, "#text": name}
+      }
+    else:
+      legal_constraints["gmd:useLimitation"] = {
+        "gco:CharacterString": value
+      }
+
   def set_embargo(self, note):
     # marks the record as under embargo/restricted access (e.g. the dataset has
     # an ERDDAP <accessibleTo>) - standard ISO 19115 practice: an accessConstraints

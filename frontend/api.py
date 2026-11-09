@@ -314,6 +314,7 @@ def dataset_create_newfromfile():
     summary = request.form["summary"]
     institution = request.form["institution"]
     infoUrl = request.form["infoUrl"]
+    license = request.form.get("license", "CC-BY-4.0")
 
     if not institution.strip():
         return { "result": "error",
@@ -346,7 +347,7 @@ def dataset_create_newfromfile():
         try:
             xml_content = generate_dataset_xml(temp_filename, title, summary, institution, infoUrl, cdm_data_type, quiet=False)
             dataset_dir = f"{datasets_data_dir}/{datasetID}/"
-            xml_content = fix_generated_xml(xml_content, datasetID, dataset_name, cdm_data_type, creator_name, creator_email, latitude, longitude, dataset_dir, institution, infoUrl, temp_filename)
+            xml_content = fix_generated_xml(xml_content, datasetID, dataset_name, cdm_data_type, creator_name, creator_email, latitude, longitude, dataset_dir, institution, infoUrl, temp_filename, license)
         except Exception as e:
           logger.exception(e)
           return {
@@ -518,6 +519,7 @@ def dataset_generate_iso19139():
   iso_metadata.publisher_url(get_dataset_attribute_from_ERDDAP(dataset.id, 'publisher_url'), get_dataset_attribute_from_ERDDAP(dataset.id, 'publisher_name'))
 
   iso_metadata.abstract(get_dataset_attribute_from_ERDDAP(dataset.id, 'summary'))
+  iso_metadata.license(get_dataset_attribute_from_ERDDAP(dataset.id, 'license'))
   iso_metadata.distributionFormat("ERDDAP")
   iso_metadata.dataset_creation_date(dataset.created_at)
   iso_metadata.dataset_publication_date(dataset.created_at)

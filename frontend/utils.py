@@ -750,7 +750,7 @@ def has_cf_role(dataVariable, value="timeseries_id"):
             return True
     return False
 
-def fix_generated_xml(xml, datasetID, dataset_name, cdm_data_type, creator_name,creator_email, latitude, longitude, dataset_dir, institution, infoUrl, temp_filename):
+def fix_generated_xml(xml, datasetID, dataset_name, cdm_data_type, creator_name,creator_email, latitude, longitude, dataset_dir, institution, infoUrl, temp_filename, license="CC-BY-4.0"):
     # uncomment sourceAttributes nodes
     xml = xml.replace('<!-- sourceAttributes>', '<sourceAttributes>').replace('</sourceAttributes -->', '</sourceAttributes>')
 
@@ -774,7 +774,22 @@ def fix_generated_xml(xml, datasetID, dataset_name, cdm_data_type, creator_name,
 
     mydict['dataset']['addAttributes'] = edit_or_add_att(mydict['dataset']['addAttributes'], {'#text': institution, '@name': 'institution'})
     mydict['dataset']['addAttributes'] = edit_or_add_att(mydict['dataset']['addAttributes'], {'#text': infoUrl, '@name': 'infoUrl'})
-    
+
+    # GenerateDatasetsXml defaults an unset license to "[standard]" - ERDDAP's own
+    # generic liability disclaimer, not an actual open-data license - so write the
+    # one actually picked on the creation form (CC-BY-4.0 by default) instead.
+    # "[standard]" itself has no SPDX page, so it gets no license_uri.
+    license_uris = {
+        "CC0-1.0": "https://spdx.org/licenses/CC0-1.0",
+        "CC-BY-4.0": "https://spdx.org/licenses/CC-BY-4.0",
+        "CC-BY-SA-4.0": "https://spdx.org/licenses/CC-BY-SA-4.0",
+        "CC-BY-NC-4.0": "https://spdx.org/licenses/CC-BY-NC-4.0",
+        "CC-BY-NC-SA-4.0": "https://spdx.org/licenses/CC-BY-NC-SA-4.0",
+    }
+    mydict['dataset']['addAttributes'] = edit_or_add_att(mydict['dataset']['addAttributes'], {'#text': license, '@name': 'license'})
+    if license in license_uris:
+        mydict['dataset']['addAttributes'] = edit_or_add_att(mydict['dataset']['addAttributes'], {'#text': license_uris[license], '@name': 'license_uri'})
+
     # set default publisher
     mydict['dataset']['addAttributes'] = edit_or_add_att(mydict['dataset']['addAttributes'], {'#text': os.environ['PUBLISHER_NAME'], '@name': 'publisher_name'})
     mydict['dataset']['addAttributes'] = edit_or_add_att(mydict['dataset']['addAttributes'], {'#text': "group", '@name': 'publisher_type'})

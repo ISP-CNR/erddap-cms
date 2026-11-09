@@ -116,7 +116,18 @@
               <i data-bs-toggle="tooltip" data-bs-title="Institutions are looked up from ROR (Research Organization Registry, ror.org). Start typing to search." class="bi bi-info-circle"></i>
 
               <select class="select-institute" placeholder="Select an institute..." autocomplete="off" id="institution"  name="institution" required></select>
-                
+
+              <label class="mt-2" for="license">License</label>
+              <i data-bs-toggle="tooltip" data-bs-title="How others may reuse this data. CC-BY-4.0 (attribution required) is the default; pick another Creative Commons license, CC0 (public domain) or ERDDAP's own generic disclaimer if more appropriate." class="bi bi-info-circle"></i>
+              <select class="form-control mt-2" name="license" id="license" required>
+                <option value="CC-BY-4.0" selected>CC-BY-4.0 - Attribution required</option>
+                <option value="CC0-1.0">CC0 1.0 - Public domain, no attribution required</option>
+                <option value="CC-BY-SA-4.0">CC-BY-SA-4.0 - Attribution, share-alike</option>
+                <option value="CC-BY-NC-4.0">CC-BY-NC-4.0 - Attribution, non-commercial</option>
+                <option value="CC-BY-NC-SA-4.0">CC-BY-NC-SA-4.0 - Attribution, non-commercial, share-alike</option>
+                <option value="[standard]">ERDDAP standard disclaimer (no open license, no reuse rights granted)</option>
+              </select>
+
               <div id="latitude" style="display: none;">
                 <label class="mt-2" for="latitude">Latitude</label>
                 <br><i>It appears that the file doesn't contains a valid latitude, please manually provide it</i> <br>
