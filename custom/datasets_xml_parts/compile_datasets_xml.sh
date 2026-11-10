@@ -11,10 +11,12 @@ users_file="${search_dir}/users.xml"
 filenames="${search_dir}/start.xml ${users_file}"
 
 if [ ! -z "$( ls -A $parts_dir )" ]; then
-  for entry in "$parts_dir"/*
+  # only *.xml - a stray non-xml file left in this dir (backup, .bak, editor
+  # swap file) must not get concatenated into the live datasets.xml
+  for entry in "$parts_dir"/*.xml
   do
-    filenames="${filenames} ${entry}"
-  done  
+    [ -e "$entry" ] && filenames="${filenames} ${entry}"
+  done
 fi
 
 filenames="${filenames} ${search_dir}/end.xml"
