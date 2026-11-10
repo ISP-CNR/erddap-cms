@@ -36,14 +36,19 @@
           <div class="card-body">
             {% for x in data.xml['dataset'][el]['att'] %}
               {%- set _ = atts.append(x['@name']) %}
+              {% if x['@name'] == 'license_uri' %}
+                {# derived from the license select above (see edit/field.html) - not user-editable #}
+                <input type="hidden" id="global_license_uri_hidden" name="license_uri" value="{{x['#text']}}">
+              {% else %}
               {% with field_value=x['#text'],
                       field_id="global_"+x['@name'],
                       field_label=x['@name'],
                       required=x['@name'] in global_required,
-                      
+
                       disabled=x['@name'] in ['sourceUrl','cdm_data_type', 'cdm_timeseries_variables']%}
                 {% include 'edit/field.html' %}
               {% endwith %}
+              {% endif %}
             {% endfor %}
 
             {% for z in global_required%}

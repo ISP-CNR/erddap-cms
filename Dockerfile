@@ -53,7 +53,8 @@ FROM base AS prod
   ENV CMS_VERSION="${CMS_VERSION}"
 
   COPY frontend /var/www/html/frontend
-  RUN rm -f /var/www/html/frontend/multipass-dev.cfg /var/www/html/frontend/multipass-local.cfg
+  # multipass-prod.cfg is bind-mounted at runtime by each deployment.
+  RUN rm -f /var/www/html/frontend/multipass-dev.cfg /var/www/html/frontend/multipass-local.cfg /var/www/html/frontend/multipass-prod.cfg
 
   RUN pip3 install --break-system-packages gunicorn
 
