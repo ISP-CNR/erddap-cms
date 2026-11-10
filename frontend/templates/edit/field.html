@@ -26,7 +26,11 @@
         {% include 'edit/standard_names.html' %}
     {% elif field_label == "license" %}
         {% set license_codes = ["CC-BY-4.0", "CC0-1.0", "CC-BY-SA-4.0", "CC-BY-NC-4.0", "CC-BY-NC-SA-4.0"] %}
-        {% set is_known = field_value in license_codes %}
+        {# "[standard]" is ERDDAP's own generic placeholder when no license was ever
+           actually chosen, not a real value someone picked - treat it the same as
+           unset and default to CC-BY-4.0, same as a newly created dataset. #}
+        {% set effective_value = "CC-BY-4.0" if field_value in ["[standard]", "", None] else field_value %}
+        {% set is_known = effective_value in license_codes %}
         <select class="form-select"
                 onchange="
                   const g = document.getElementById('{{field_id}}_custom_group');
@@ -37,16 +41,16 @@
                   else { g.classList.add('d-none'); t.value = this.value; if (u) { u.value = uris[this.value]; } }
                 "
                 {% if disabled %} disabled{% endif %}>
-          <option value="CC-BY-4.0" {% if field_value == "CC-BY-4.0" %}selected{% endif %}>CC-BY-4.0 - Attribution required</option>
-          <option value="CC0-1.0" {% if field_value == "CC0-1.0" %}selected{% endif %}>CC0 1.0 - Public domain, no attribution required</option>
-          <option value="CC-BY-SA-4.0" {% if field_value == "CC-BY-SA-4.0" %}selected{% endif %}>CC-BY-SA-4.0 - Attribution, share-alike</option>
-          <option value="CC-BY-NC-4.0" {% if field_value == "CC-BY-NC-4.0" %}selected{% endif %}>CC-BY-NC-4.0 - Attribution, non-commercial</option>
-          <option value="CC-BY-NC-SA-4.0" {% if field_value == "CC-BY-NC-SA-4.0" %}selected{% endif %}>CC-BY-NC-SA-4.0 - Attribution, non-commercial, share-alike</option>
+          <option value="CC-BY-4.0" {% if effective_value == "CC-BY-4.0" %}selected{% endif %}>CC-BY-4.0 - Attribution required</option>
+          <option value="CC0-1.0" {% if effective_value == "CC0-1.0" %}selected{% endif %}>CC0 1.0 - Public domain, no attribution required</option>
+          <option value="CC-BY-SA-4.0" {% if effective_value == "CC-BY-SA-4.0" %}selected{% endif %}>CC-BY-SA-4.0 - Attribution, share-alike</option>
+          <option value="CC-BY-NC-4.0" {% if effective_value == "CC-BY-NC-4.0" %}selected{% endif %}>CC-BY-NC-4.0 - Attribution, non-commercial</option>
+          <option value="CC-BY-NC-SA-4.0" {% if effective_value == "CC-BY-NC-SA-4.0" %}selected{% endif %}>CC-BY-NC-SA-4.0 - Attribution, non-commercial, share-alike</option>
           <option value="__custom__" {% if not is_known %}selected{% endif %}>Other / custom value...</option>
         </select>
         <div id="{{field_id}}_custom_group" class="w-100 mt-1 {% if is_known %}d-none{% endif %}">
           <input type="text" class="form-control" id="{{field_id}}" name="{{field_label}}"
-                  value="{{field_value}}" aria-describedby="{{field_label}}_info"
+                  value="{{effective_value}}" aria-describedby="{{field_label}}_info"
                   autocomplete="off" placeholder="Custom license text"
                   {% if required %} required{% endif %}
                   {% if disabled %} disabled{% endif %}>
