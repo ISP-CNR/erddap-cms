@@ -124,8 +124,10 @@ label[for=dt-length-0]
 .dataset-cell .dataset-title a:hover {
   text-decoration: underline;
 }
+.dataset-cell .dataset-meta {
+  margin-top: .1rem;
+}
 .dataset-cell .dataset-users {
-  margin-left: .5rem;
   font-size: .78rem;
   font-weight: 500;
   color: #1f4e79;

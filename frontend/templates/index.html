@@ -215,6 +215,10 @@
           <td class="dataset-cell">
             <div class="dataset-title">
               {% if dataset.active %}<a href="{{dataset.info_link if dataset.accessible_to else dataset.link}}">{% endif %}{{dataset.title|default("Undefined", true)}}{% if dataset.active %}</a>{% endif %}
+            </div>
+            {# users and the private label on a line of their own, so they sit in
+               the same place on every row whatever the title length #}
+            <div class="dataset-meta">
               {# no permission rows means nobody but the admins can manage it #}
               <span class="dataset-users" data-bs-toggle="tooltip" data-bs-title="{{ 'CMS users with access to this dataset' if dataset.users else 'Not assigned to any user: only admins can manage it' }}"><i class="bi bi-person"></i>{{ dataset.users | join(', ') | default('admin', True) }}</span>
               {% if dataset.accessible_to %}
