@@ -45,48 +45,44 @@ label[for=dt-length-0]
 #dataset-form-rest .ts-hidden-accessible {
   height: 1px !important;
 }
-/* Action buttons in the dataset list: one colour per action, all dark
-   enough for a white icon (contrast >= 4.4:1). Disabled buttons (ISO export
-   of an unpublished dataset, files of a dataset without files) are plain
-   grey so they don't look like a paler active button. */
-.dataset-actions .btn {
-  --bs-btn-color: #fff;
-  --bs-btn-hover-color: #fff;
-  --bs-btn-active-color: #fff;
-}
-.dataset-actions .btn i {
-  color: #fff !important;
-}
-.dataset-actions .btn-primary {            /* configuration */
+/* Action buttons in the dataset list: solid colours with a white icon, navy
+   for settings and softer (pastel) tones for the others. Scoped to
+   .dataset-actions so the rest of the CMS keeps Bootstrap's colours. */
+.dataset-actions .btn-primary {             /* settings */
   --bs-btn-bg: #1f4e79; --bs-btn-border-color: #1f4e79;
   --bs-btn-hover-bg: #183f62; --bs-btn-hover-border-color: #183f62;
   --bs-btn-active-bg: #183f62; --bs-btn-active-border-color: #183f62;
 }
-.dataset-actions .btn-secondary {          /* dataset files, same green as the "Live" label */
-  --bs-btn-bg: #146c2e; --bs-btn-border-color: #146c2e;
-  --bs-btn-hover-bg: #0f5323; --bs-btn-hover-border-color: #0f5323;
-  --bs-btn-active-bg: #0f5323; --bs-btn-active-border-color: #0f5323;
+.dataset-actions .btn-files {               /* dataset files: sage green */
+  --bs-btn-bg: #5b9e78; --bs-btn-border-color: #5b9e78; --bs-btn-color: #fff;
+  --bs-btn-hover-bg: #4e8a68; --bs-btn-hover-border-color: #4e8a68; --bs-btn-hover-color: #fff;
+  --bs-btn-active-bg: #4e8a68; --bs-btn-active-border-color: #4e8a68; --bs-btn-active-color: #fff;
 }
-.dataset-actions .btn-info {               /* ISO 19139 export */
-  --bs-btn-bg: #1b7fb5; --bs-btn-border-color: #1b7fb5;
-  --bs-btn-hover-bg: #166791; --bs-btn-hover-border-color: #166791;
-  --bs-btn-active-bg: #166791; --bs-btn-active-border-color: #166791;
+.dataset-actions .btn-info {                /* ISO export: powder blue */
+  --bs-btn-bg: #5a9cc7; --bs-btn-border-color: #5a9cc7; --bs-btn-color: #fff;
+  --bs-btn-hover-bg: #4b89b2; --bs-btn-hover-border-color: #4b89b2; --bs-btn-hover-color: #fff;
+  --bs-btn-active-bg: #4b89b2; --bs-btn-active-border-color: #4b89b2; --bs-btn-active-color: #fff;
 }
-.dataset-actions .btn-danger {             /* delete */
-  --bs-btn-bg: #c0392b; --bs-btn-border-color: #c0392b;
-  --bs-btn-hover-bg: #9b2e23; --bs-btn-hover-border-color: #9b2e23;
-  --bs-btn-active-bg: #9b2e23; --bs-btn-active-border-color: #9b2e23;
+.dataset-actions .btn-danger {              /* delete: coral */
+  --bs-btn-bg: #d4706f; --bs-btn-border-color: #d4706f; --bs-btn-color: #fff;
+  --bs-btn-hover-bg: #c05f5e; --bs-btn-hover-border-color: #c05f5e; --bs-btn-hover-color: #fff;
+  --bs-btn-active-bg: #c05f5e; --bs-btn-active-border-color: #c05f5e; --bs-btn-active-color: #fff;
 }
-.dataset-actions .btn:disabled,
-.dataset-actions .btn.disabled {
-  --bs-btn-disabled-bg: #e9ecef;
-  --bs-btn-disabled-border-color: #dee2e6;
-  --bs-btn-disabled-color: #8a939b;
-  --bs-btn-disabled-opacity: 1;
+.dataset-actions .btn i {
+  color: #fff !important;
 }
 .dataset-actions .btn:disabled i,
 .dataset-actions .btn.disabled i {
-  color: #8a939b !important;
+  color: #b0b8bf !important;
+}
+/* Disabled buttons in the dataset list (ISO export of an unpublished dataset,
+   files of a dataset without files) are plain grey with a faded icon */
+.dataset-actions .btn:disabled,
+.dataset-actions .btn.disabled {
+  --bs-btn-disabled-bg: #f3f5f7;
+  --bs-btn-disabled-border-color: #e3e7eb;
+  --bs-btn-disabled-color: #b0b8bf;
+  --bs-btn-disabled-opacity: 1;
 }
 
 /* Dataset list: title + users + summary in one cell, one status label */
@@ -119,7 +115,7 @@ label[for=dt-length-0]
   color: #1f2d3d;
   /* on wide screens a long title would run across the whole column: wrap it
      at a readable line length */
-  max-width: 60ch;
+  max-width: 75ch;
 }
 .dataset-cell .dataset-title a {
   color: #1f4e79;
@@ -179,6 +175,61 @@ label[for=dt-length-0]
   white-space: nowrap;
 }
 .status-live    { background: #d1f0dc; color: #146c2e; }
-.status-waiting { background: #fff1c2; color: #7a5b00; }
+.status-waiting { background: #ffc107; color: #000; }   /* Bootstrap yellow, like "Add new dataset" */
 .status-ready   { background: #d6ecf7; color: #0f5578; }
 .status-draft   { background: #e9ecef; color: #495057; }
+
+/* Welcome box above the dataset list */
+.welcome-box {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: .75rem 1.5rem;
+  padding: .9rem 1.1rem;
+  border-radius: .5rem;
+  background: #fff;
+  border: 1px solid #e3e9f0;
+  border-left: 4px solid #1f4e79;
+}
+.welcome-title {
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: #1f2d3d;
+}
+.welcome-meta {
+  font-size: .85rem;
+  color: #6c757d;
+}
+.welcome-meta span + span::before {
+  content: "·";
+  margin: 0 .4rem;
+}
+.welcome-role {
+  font-weight: 600;
+  color: #1f4e79;
+}
+.welcome-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .35rem;
+}
+.welcome-total {
+  font-size: .85rem;
+  font-weight: 600;
+  color: #495057;
+  margin-right: .25rem;
+}
+.welcome-alert {
+  flex-basis: 100%;
+}
+.welcome-alert span {
+  display: inline-block;
+  font-size: .78rem;
+  font-weight: 600;
+  padding: .2em .7em;
+  border-radius: 999px;
+  background: #ffc107;
+  color: #000;
+}

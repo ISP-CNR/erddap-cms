@@ -21,10 +21,11 @@ $(document).ready( function () {
       autoWidth: false,
       // columns: 0 dataset (title, users, summary), 1 status, 2 last modified, 3 actions
       columnDefs: [
-        // dataset as wide as a wrapped title (see .dataset-title max-width),
-        // the rest goes to the status column so the label sits next to it
-        { width: "45%", targets: 0 },
-        { width: "1%", targets: [2, 3] },
+        // status and date get just the room their content needs, actions
+        // shrink to the buttons, the dataset column takes the rest
+        { width: "9rem", targets: 1 },
+        { width: "8rem", targets: 2 },
+        { width: "1%", targets: 3 },
         { searchable: false, orderable: false, targets: 3 }
       ],
       order: [[2, 'desc']]

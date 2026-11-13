@@ -23,10 +23,31 @@ mail = Mail(app)
 @multiauth.login_required
 @multiauth.load_and_authorize_datasets
 def index(datasets):
+  status_counts = {}
+  for dataset in datasets:
+    dataset.status_label, dataset.status_class = dataset_status(dataset)
+    status_counts[dataset.status_label] = status_counts.get(dataset.status_label, 0) + 1
+
   data = { "datasets" : datasets,
+            "status_counts" : status_counts,
             "url_path" : URL_PATH }
 
   return render_template('index.html', data=data)
+
+
+# One label for a dataset's state in the list, from the three flags the CMS
+# keeps. published can also be the string "Unknown" when ERDDAP can't be
+# reached, hence the "is True" / "is False" checks.
+def dataset_status(dataset):
+  if dataset.published is True:
+    return 'Live', 'status-live'
+  if getattr(dataset, 'publish_requested', False):
+    return 'Waiting for admin', 'status-waiting'
+  if dataset.validated:
+    return 'Ready to publish', 'status-ready'
+  if dataset.published is False:
+    return 'Not validated', 'status-draft'
+  return 'Unknown', 'status-draft'
 
 @app.route(f"{URL_PATH}/xml/files")
 @multiauth.login_required
