@@ -1105,30 +1105,32 @@ def check_erddap_url(url):
   except ValueError:
     raise ValueError
 
-# this function gets datasets attributes from compiled dataset directly in ERDDAP, not the XML 
-def get_dataset_attribute_from_ERDDAP(datasetID, attribute):
+# the info CSV of a dataset as compiled by ERDDAP (not the XML); download it
+# once with this and read many attributes from it, each download is an HTTP
+# request to ERDDAP
+def get_dataset_info_from_ERDDAP(datasetID):
   e = ERDDAP(server = f"{ERDDAP_INTERNAL_URL}/erddap")
 
   url = e.get_info_url(dataset_id=datasetID, response="csv")
-  df = pd.read_csv(url)
-  row = df.loc[df['Attribute Name'] == attribute ]
-  
+  return pd.read_csv(url)
+
+
+def get_attribute_from_info(info, attribute):
+  row = info.loc[info['Attribute Name'] == attribute ]
+
   # the attribute may not exists so try to find it the dataset, otherwise return None
   try:
       value = row['Value'].values[0]
   except:
       value = None
-  
+
   return value
 
 
-def get_dataset_standard_names_from_ERDDAP(datasetID):
-  e = ERDDAP(server = f"{ERDDAP_INTERNAL_URL}/erddap")
-
-  url = e.get_info_url(dataset_id=datasetID, response="csv") 
-  df = pd.read_csv(url)
-  row = df.loc[df['Attribute Name'] == 'standard_name']
+def get_standard_names_from_info(info):
+  row = info.loc[info['Attribute Name'] == 'standard_name']
   return ', '.join(row['Value'].values)
+
 
   
 def send_mail(mailer, subject, message, sender, recipients):

@@ -189,6 +189,7 @@ def load_and_authorize_datasets(f):
         datasets = get_datasets_list(current_user)
         for dataset in datasets:
             dataset.validated = get_dataset_validity(dataset.id)
+            dataset.publish_requested = get_dataset_publish_requested(dataset.id)
             dataset.users = [x.user for x in get_dataset_permissions(dataset.id)]
         return f(datasets, *args, **kwargs)
     return wrapper

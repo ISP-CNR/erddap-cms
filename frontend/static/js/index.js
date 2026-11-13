@@ -1,49 +1,45 @@
 
 $(document).ready( function () {
-  $('#datasets_table')
+  const table = $('#datasets_table')
     .DataTable({
       language: {
         info: 'Showing _START_ to _END_ of _TOTAL_ datasets',
         lengthMenu: '_MENU_ datasets per page',
+        searchPlaceholder: 'Title, user or status…',
         infoEmpty: 'No datasets available',
         infoFiltered: '(filtered from _MAX_ total datasets)',
         zeroRecords: 'No dataset found - sorry'
       },
       scrollCollapse: true,
-      scrollY: '70vh',  
-      pageLength : 10,
-      lengthMenu: [10, 20, 50],
+      scrollY: '70vh',
+      pageLength : 25,
+      lengthMenu: [10, 25, 50, 100],
       fixedHeader: {
         footer: true,
         headerOffset: 0
       },
       autoWidth: false,
+      // columns: 0 dataset (title, users, summary), 1 status, 2 last modified, 3 actions
       columnDefs: [
-        { 
-          width: "30%", 
-          targets: 1
-        }, 
-        {
-          searchable: false,
-          targets: [0,2,6]
-        },
-        { 
-          orderable: false, 
-          targets: [0,2,6] 
-        },
-        {
-          targets: 3,
-          render: DataTable.render.ellipsis(70),
-          width: "70%"
-        },
-        { 
-          width: "10%", 
-          targets: 6 
-        }
+        // dataset as wide as a wrapped title (see .dataset-title max-width),
+        // the rest goes to the status column so the label sits next to it
+        { width: "45%", targets: 0 },
+        { width: "1%", targets: [2, 3] },
+        { searchable: false, orderable: false, targets: 3 }
       ],
-      order: [[4, 'desc']]
+      order: [[2, 'desc']]
     });
-  });
+
+  // with scrollY the header is a separate table whose column widths are
+  // copied from the body only when the table is drawn: re-copy them whenever
+  // the table changes width (window resized, side panel opened...), or the
+  // headers end up over the wrong columns
+  let resizeTimer;
+  new ResizeObserver(() => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => table.columns.adjust(), 100);
+  }).observe(table.table().container());
+});
   
 
 let loadingBlock = new Spinner(document.getElementById('loading-block'));
@@ -381,7 +377,23 @@ fetch(`${URL_PATH}/api/dataset/iso19139`, {
   },
   body: JSON.stringify(data)
 })
-.then(response => response.blob()) //convert response from json to js object
+.then(async response => {
+  // on an error the server answers with JSON or an HTML error page: don't
+  // save that as the metadata file, tell the user instead
+  if (!response.ok) {
+    let message = `The server answered with status ${response.status}.`;
+    try {
+      const data = await response.json();
+      if (data && data.error) {
+        message = data.error;
+      }
+    } catch (e) {
+      // not JSON (e.g. a 500 HTML page): keep the generic message
+    }
+    throw new Error(message);
+  }
+  return response.blob();
+})
 .then(blob => {
   var url = window.URL.createObjectURL(blob);
   var link = document.createElement('a');
@@ -397,6 +409,7 @@ fetch(`${URL_PATH}/api/dataset/iso19139`, {
 })
 .catch(error => {
   console.error('Error:', error);
+  showMessageModal("ISO metadata export failed", error.message);
 });
 }
 

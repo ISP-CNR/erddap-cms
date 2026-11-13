@@ -513,55 +513,55 @@ def dataset_generate_iso19139():
   if dataset.published == False:
     return { "error" : "Dataset is not published" }, 403
   
+  # one request to ERDDAP for all the attributes below
+  info = get_dataset_info_from_ERDDAP(dataset.id)
+
+  def attribute(name):
+    return get_attribute_from_info(info, name)
+
   iso_metadata = ISO19139()
 
-  iso_metadata.publisher_name(get_dataset_attribute_from_ERDDAP(dataset.id, 'publisher_name'))
-  iso_metadata.publisher_url(get_dataset_attribute_from_ERDDAP(dataset.id, 'publisher_url'), get_dataset_attribute_from_ERDDAP(dataset.id, 'publisher_name'))
+  iso_metadata.publisher_name(attribute('publisher_name'))
+  iso_metadata.publisher_url(attribute('publisher_url'), attribute('publisher_name'))
 
-  iso_metadata.abstract(get_dataset_attribute_from_ERDDAP(dataset.id, 'summary'))
-  iso_metadata.license(get_dataset_attribute_from_ERDDAP(dataset.id, 'license'))
+  iso_metadata.abstract(attribute('summary'))
+  iso_metadata.license(attribute('license'))
   iso_metadata.distributionFormat("ERDDAP")
   iso_metadata.dataset_creation_date(dataset.created_at)
   iso_metadata.dataset_publication_date(dataset.created_at)
-  iso_metadata.title(get_dataset_attribute_from_ERDDAP(dataset.id, 'title'))
-  iso_metadata.lineage(get_dataset_attribute_from_ERDDAP(dataset.id, 'history'))
+  iso_metadata.title(attribute('title'))
+  iso_metadata.lineage(attribute('history'))
 
-  iso_metadata.metadata_creator_name(get_dataset_attribute_from_ERDDAP(dataset.id, 'creator_name'))
-  iso_metadata.metadata_organization_name(get_dataset_attribute_from_ERDDAP(dataset.id, 'institution'))
-  iso_metadata.metadata_creator_email(get_dataset_attribute_from_ERDDAP(dataset.id, 'creator_email'))
+  iso_metadata.metadata_creator_name(attribute('creator_name'))
+  iso_metadata.metadata_organization_name(attribute('institution'))
+  iso_metadata.metadata_creator_email(attribute('creator_email'))
 
-  iso_metadata.PIfullname(get_dataset_attribute_from_ERDDAP(dataset.id, 'creator_name'))
-  iso_metadata.PIemail(get_dataset_attribute_from_ERDDAP(dataset.id, 'creator_email'))
-  iso_metadata.PIorganisation(get_dataset_attribute_from_ERDDAP(dataset.id, 'institution'))
+  iso_metadata.PIfullname(attribute('creator_name'))
+  iso_metadata.PIemail(attribute('creator_email'))
+  iso_metadata.PIorganisation(attribute('institution'))
   
   
   
   
-  names = [
-    name.strip()
-    for name in get_dataset_attribute_from_ERDDAP(
-        dataset.id, 'contributor_name'
-    ).split(";")
-  ]
+  # contributors are optional: a missing attribute comes back from ERDDAP as
+  # None (or NaN from pandas when the value is empty), which used to crash
+  # .split() and turn the whole export into a 500
+  def contributor_list(name):
+    value = attribute(name)
+    if not isinstance(value, str):
+      return []
+    return [item.strip() for item in value.split(";")]
 
-  emails = [
-    email.strip()
-    for email in get_dataset_attribute_from_ERDDAP(
-        dataset.id, 'contributor_email'
-    ).split(";")
-  ]
-
-  institutions = [
-    institution.strip()
-    for institution in get_dataset_attribute_from_ERDDAP(
-      dataset.id, "contributor_institution"
-    ).split(";")
-  ]
+  names = contributor_list('contributor_name')
+  emails = contributor_list('contributor_email')
+  institutions = contributor_list('contributor_institution')
   
 
-  app.logger.info("contributor_institution:", repr(institutions))
+  app.logger.info("contributor_institution: %r", institutions)
 
   for i, name in enumerate(names):
+    if not name:
+      continue
     app.logger.info(
         "Name: %s, Email: %s",
         name,
@@ -573,6 +573,8 @@ def dataset_generate_iso19139():
         emails[i] if i < len(emails) else "",
         institutions[i] if i < len(institutions) else ""
     )
+
+  iso_metadata.drop_unused_contributor_poc()
 
   iso_metadata.add_link(iso_metadata.link, Protocol.webaddress.value, "Landing page", "Metadata landing page")
   iso_metadata.add_link(dataset.link, Protocol.opendap.value, "OPeNDAP URL", "Link to OPeNDAP URL")
@@ -587,20 +589,20 @@ def dataset_generate_iso19139():
       "point of contact to request access."
     )
 
-  lat_max = get_dataset_attribute_from_ERDDAP(dataset.id, 'geospatial_lat_max')
-  lat_min = get_dataset_attribute_from_ERDDAP(dataset.id, 'geospatial_lat_min')
-  lon_max = get_dataset_attribute_from_ERDDAP(dataset.id, 'geospatial_lon_max')
-  lon_min = get_dataset_attribute_from_ERDDAP(dataset.id, 'geospatial_lon_min')
+  lat_max = attribute('geospatial_lat_max')
+  lat_min = attribute('geospatial_lat_min')
+  lon_max = attribute('geospatial_lon_max')
+  lon_min = attribute('geospatial_lon_min')
 
-  iso_metadata.north_bound_latitude(get_dataset_attribute_from_ERDDAP(dataset.id, 'geospatial_lat') if lat_max is None else lat_max) 
-  iso_metadata.south_bound_latitude(get_dataset_attribute_from_ERDDAP(dataset.id, 'geospatial_lat') if lat_min is None else lat_min)
-  iso_metadata.west_bound_longitude(get_dataset_attribute_from_ERDDAP(dataset.id, 'geospatial_lon') if lon_min is None else lon_min)
-  iso_metadata.east_bound_longitude(get_dataset_attribute_from_ERDDAP(dataset.id, 'geospatial_lon') if lon_max is None else lon_max)
+  iso_metadata.north_bound_latitude(attribute('geospatial_lat') if lat_max is None else lat_max) 
+  iso_metadata.south_bound_latitude(attribute('geospatial_lat') if lat_min is None else lat_min)
+  iso_metadata.west_bound_longitude(attribute('geospatial_lon') if lon_min is None else lon_min)
+  iso_metadata.east_bound_longitude(attribute('geospatial_lon') if lon_max is None else lon_max)
 
-  iso_metadata.begin_time_period(get_dataset_attribute_from_ERDDAP(dataset.id, 'time_coverage_start'))
-  iso_metadata.end_time_period(get_dataset_attribute_from_ERDDAP(dataset.id, 'time_coverage_end'))
+  iso_metadata.begin_time_period(attribute('time_coverage_start'))
+  iso_metadata.end_time_period(attribute('time_coverage_end'))
 
-  iso_metadata.keywords_freetext(get_dataset_standard_names_from_ERDDAP(dataset.id))
+  iso_metadata.keywords_freetext(get_standard_names_from_info(info))
   
   iso_metadata.generateXML(dataset.id)
 

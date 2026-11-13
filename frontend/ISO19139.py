@@ -60,6 +60,15 @@ class ISO19139:
   def PIemail(self, value):
     self.mydict["gmd:MD_Metadata"]["gmd:identificationInfo"]["gmd:MD_DataIdentification"]["gmd:pointOfContact"][0]["gmd:CI_ResponsibleParty"]["gmd:contactInfo"]["gmd:CI_Contact"]["gmd:address"]["gmd:CI_Address"]["gmd:electronicMailAddress"]["gco:CharacterString"] = value
 
+  def drop_unused_contributor_poc(self):
+    # the template ships one empty "author" pointOfContact that addPoC fills
+    # with the first contributor; with no contributors it would stay in the
+    # record as a blank author, so remove it
+    if self._first_poc_used:
+      return
+    point_of_contacts = self.mydict["gmd:MD_Metadata"]["gmd:identificationInfo"]["gmd:MD_DataIdentification"]["gmd:pointOfContact"]
+    del point_of_contacts[1]
+
   def addPoC(self, name, email, organisation):
 
     data_identification = (

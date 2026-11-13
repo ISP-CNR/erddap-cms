@@ -166,107 +166,86 @@
 
   <div class="container-fluid">
       <div class="d-flex justify-content-between mt-2 mb-3">
-        <h4 class="flex-grow-1">Current active datasets:</h4>
+        <h4 class="flex-grow-1">Datasets</h4>
         {% if current_user.active == true %}
-        <a href="{{ url_for('guide') }}" class="btn btn-outline-secondary ms-1"><i class="bi bi-question-circle-fill"></i> Guide</a>
-        <button type="button" class="btn btn-warning ms-1" data-bs-toggle="modal" data-bs-target="#datasetFromModal">Add new dataset</button>
+        {# the guide is linked from the navbar, shown to the same (active) users #}
+        <button type="button" class="btn btn-warning ms-1" data-bs-toggle="modal" data-bs-target="#datasetFromModal"><i class="bi bi-plus-lg me-1"></i>Add new dataset</button>
         {% endif%}
       </div>
     </div>
     
     
     <table id="datasets_table" class="display stripe compact"  style="width:100%" >
-      <thead class="text-center">
-        <tr class="tr-class-1 text-center">
-          
-         
-          <th  data-field="users" data-valign="middle"></th>        
-          <th data-field="name" data-valign="middle" data-sortable="true">Dataset Name</th>
-          <th   data-field="status"  data-custom-attribute="status">Status</th>
-
-          <!--
-          <th data-width="115"  data-field="enabled"   data-custom-attribute="enabled" data-sortable="true">Enabled</th>
-          <th data-width="115"  data-field="validated" data-custom-attribute="validated" data-sortable="true">Valid</th>
-          <th data-width="115"  data-field="published" data-custom-attribute="published" data-sortable="true">Published</th>
-          -->
-          <th  data-field="description" class="text-center">Summary</th>
-          <th   data-field="uploaded" data-sortable="true">Uploaded at (UTC)</th>
-          <th   data-field="modify" data-sortable="true">Last modify (UTC)</th>
-          <th data-field="actions" class="text-center">Actions</th>
+      <thead>
+        <tr>
+          <th>Dataset</th>
+          <th class="text-center">Status</th>
+          <th class="text-center text-nowrap">Last modified</th>
+          <th class="text-center">Actions</th>
         </tr>
       </thead>
       <tbody>
         {% for dataset in data.datasets %}
         {% set href_config = data.url_path~'/xml/edit?id='~dataset.id %}
         {% set href_files = data.url_path~'/xml/files?id='~dataset.id %}
-        <tr  id="tr-id-{{dataset.id}}" data-object='{"key": "value"}'>
-          
-          {% if current_user.is_admin() %}
+        {# one label for the dataset's state; published can also be the string
+           "Unknown" when ERDDAP can't be reached, hence "== true" #}
+        {% if dataset.published == true %}
+          {% set status_label, status_class = 'Live', 'status-live' %}
+        {% elif dataset.publish_requested %}
+          {% set status_label, status_class = 'Waiting for admin', 'status-waiting' %}
+        {% elif dataset.validated %}
+          {% set status_label, status_class = 'Ready to publish', 'status-ready' %}
+        {% elif dataset.published == false %}
+          {% set status_label, status_class = 'Not validated', 'status-draft' %}
+        {% else %}
+          {% set status_label, status_class = 'Unknown', 'status-draft' %}
+        {% endif %}
+        <tr id="tr-id-{{dataset.id}}">
 
-          <td class="text-center"><i class="bi bi-people-fill" data-bs-toggle="tooltip" data-bs-title="{{dataset.users | join(',') | default('No users', True)}}"></i></td>
-           
-         
-          {% else %}
-          <!--to do-->
-          <td class="text-center"><i class="bi bi-people-fill" data-bs-toggle="tooltip" data-bs-title="{{dataset.users | join(',') | default('No users', True)}}"></i></td>
-
-          {% endif%}
-
-
-          <td id="td-id-{{dataset.id}}"  style="max-width: 10px;" dataset_id="{{dataset.title}}" data-bs-toggle="tooltip" data-bs-title="{{dataset.title | default('No title', True)}}" data-placement="top">
-
-          
+          <td class="dataset-cell">
+            <div class="dataset-title">
               {% if dataset.active %}<a href="{{dataset.info_link if dataset.accessible_to else dataset.link}}">{% endif %}{{dataset.title|default("Undefined", true)}}{% if dataset.active %}</a>{% endif %}
-          </td>
-
-          
-
-          <td class="text-center">
-            <div style="display: flex; justify-content: space-evenly; align-items: center;">
-              <i data-bs-toggle="tooltip" data-bs-title="Enabled?" class="{% if dataset.active %} bi bi-check-circle-fill text-success {% else %} bi bi-x-circle-fill text-danger {% endif %}"></i>
-              <i data-bs-toggle="tooltip" data-bs-title="Valid?" class="{% if dataset.validated %} bi bi-check-circle-fill text-success {% else %} bi bi-x-circle-fill text-danger {% endif %}"></i>
-              <i data-bs-toggle="tooltip" data-bs-title="Published?" class="{% if dataset.published %} bi bi-check-circle-fill text-success {% else %} bi bi-x-circle-fill text-danger {% endif %}"></i>
+              {# no permission rows means nobody but the admins can manage it #}
+              <span class="dataset-users" data-bs-toggle="tooltip" data-bs-title="{{ 'CMS users with access to this dataset' if dataset.users else 'Not assigned to any user: only admins can manage it' }}"><i class="bi bi-person"></i>{{ dataset.users | join(', ') | default('admin', True) }}</span>
               {% if dataset.accessible_to %}
-                <i data-bs-toggle="tooltip" data-bs-title="Private (accessible to: {{dataset.accessible_to}})" class="bi bi-lock-fill text-warning"></i>
-              {% else %}
-                <i data-bs-toggle="tooltip" data-bs-title="Public" class="bi bi-unlock-fill text-muted"></i>
+                <span class="dataset-private" data-bs-toggle="tooltip" data-bs-title="Accessible only to: {{dataset.accessible_to}}"><i class="bi bi-lock-fill"></i>Private</span>
               {% endif %}
             </div>
+            <div class="dataset-summary" title="{{ dataset.summary }}">{{ dataset.summary | default('No summary', True) }}</div>
           </td>
-          <!--
-          <td style="text-align:center;"><i class="{% if dataset.active %} bi bi-check-circle-fill text-success {% else %} bi bi-x-circle-fill text-danger {% endif %}"></i></td>
-          <td style="text-align:center;"><i class="{% if dataset.validated %} bi bi-check-circle-fill text-success {% else %} bi bi-x-circle-fill text-danger {% endif %}"></i></td>
-          <td style="text-align:center;"><i class="{% if dataset.published %} bi bi-check-circle-fill text-success {% else %} bi bi-x-circle-fill text-danger {% endif %}"></i></td>
-          -->
-          <td data-i18n="Description" data-bs-toggle="tooltip" data-bs-title="{{dataset.summary | default('No summary', True)}}">
 
-            {{dataset.summary}}
+          <td class="status-cell text-center" data-order="{{ status_label }}">
+            <span class="status-badge {{ status_class }}" data-bs-toggle="tooltip"
+              data-bs-title="Enabled: {{ 'yes' if dataset.active else 'no' }} · Valid: {{ 'yes' if dataset.validated else 'no' }} · Published: {{ 'yes' if dataset.published == true else ('unknown' if dataset.published != false else 'no') }}">{{ status_label }}</span>
           </td>
-          <td data-text="created_at" class="text-center">{{dataset.created_at}}</td>
-          <td data-text="last_modify" class="text-center">{{dataset.last_modify}}</td>
+
+          <td class="text-center text-nowrap date-cell" data-order="{{ dataset.last_modify }}">
+            <span data-bs-toggle="tooltip" data-bs-title="Uploaded {{ dataset.created_at }} UTC · modified {{ dataset.last_modify }} UTC">{{ (dataset.last_modify|string)[:10] }}</span>
+          </td>
           <td  class="text-center" >
-            <div  data-valign="middle">
-              <a title="Dataset configuration" class="btn btn-primary me-1" href="{{ href_config }}" style="width: 42px;"><i class="bi bi-gear-fill text-white"></i></a>
+            <div class="dataset-actions" data-valign="middle">
+              <a title="Dataset configuration" data-cms-tooltip class="btn btn-primary me-1" href="{{ href_config }}" style="width: 42px;"><i class="bi bi-gear-fill text-white"></i></a>
               
               {% if dataset.files_dir %}
-                <a title="Manage dataset files" class="btn btn-secondary me-1" href="{{ href_files }}" style="width: 42px;"><i class="bi bi-file-earmark"></i></a>
+                <a title="Manage dataset files" data-cms-tooltip class="btn btn-secondary me-1" href="{{ href_files }}" style="width: 42px;"><i class="bi bi-folder2-open"></i></a>
               {% else %}
-                <a title="Manage dataset files" class="btn btn-secondary me-1 disabled" href="#" style="width: 42px;"><i class="bi bi-file-earmark disabled"></i></a>
+                <a title="Manage dataset files" class="btn btn-secondary me-1 disabled" href="#" style="width: 42px;"><i class="bi bi-folder2-open disabled"></i></a>
               {% endif %}
 
               {% if current_user.active == true %}
                 
                 <span class="d-inline-block me-1" tabindex="0" {% if not dataset.published %} data-bs-toggle="tooltip" data-bs-title="Dataset needs to be published to download ISO metadata." {% endif %}  style="max-width: 42px;">                  
-                  <button type="button" title="Download ISO 19139 metadata (to import into GeoNetwork)" class="btn btn-info" onclick="downloadISOMetadata(this)" style="max-width: 42px;"
+                  <button type="button" title="Download ISO 19139 metadata (to import into GeoNetwork)" data-cms-tooltip class="btn btn-info" onclick="downloadISOMetadata(this)" style="max-width: 42px;"
                     data-bs-dataset-filename = "{{ dataset.filename }}" {% if not dataset.published %} disabled {% endif %}>
-                    <i class="bi bi-code-slash text-white"></i>
+                    <i class="bi bi-filetype-xml text-white"></i>
                   </button>
                 </span>
             
-                <button title="Delete dataset" class="btn btn-danger" data-bs-toggle="modal" data-bs-target="#confirmModal" style="width: 42px;"
+                <button title="Delete dataset" data-cms-tooltip class="btn btn-danger" data-bs-toggle="modal" data-bs-target="#confirmModal" style="width: 42px;"
                   data-bs-title="Confirm deletion"
                   data-bs-body="Are you sure you want to delete dataset <strong>{{dataset.title}}</strong>?<br> 
-                  This operation will also deleted all dataset files."
+                  This operation will also delete all dataset files."
                   data-bs-url="api/dataset/delete"
                   data-bs-json='{{({'id': dataset.id})|tojson}}'>
                   <i class="bi bi-trash3"></i>
