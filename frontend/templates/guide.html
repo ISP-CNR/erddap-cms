@@ -201,6 +201,24 @@
     </p>
   {% endcall %}
 
+  {% call step(8, "Export the metadata for GeoNetwork (optional)", "8") %}
+    <p class="card-text">
+      Once the dataset is published, the
+      <span class="badge bg-info"><i class="bi bi-code-slash"></i></span> button in the dataset list downloads
+      its metadata as an ISO 19139 XML record, ready to be imported into a GeoNetwork catalogue.
+    </p>
+    <p class="card-text">
+      The record is built from what's currently on ERDDAP (title, summary, authors, institution, license,
+      bounding box, time coverage, keywords...) and links back to the data, so it's worth exporting it again
+      after you change the metadata.
+    </p>
+    <p class="card-text">
+      <b>Getting a DOI:</b> the DOI is not requested from this CMS, but from GeoNetwork. After the XML has
+      been imported, open the dataset's metadata record in GeoNetwork and request the DOI from there. This
+      works on catalogues set up for it, like IADC and NADC. With a DOI the dataset can be cited in papers.
+    </p>
+  {% endcall %}
+
   <style>
     .step-chevron {
       transition: transform 0.2s ease;

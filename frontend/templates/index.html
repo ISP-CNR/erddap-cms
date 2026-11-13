@@ -257,7 +257,7 @@
               {% if current_user.active == true %}
                 
                 <span class="d-inline-block me-1" tabindex="0" {% if not dataset.published %} data-bs-toggle="tooltip" data-bs-title="Dataset needs to be published to download ISO metadata." {% endif %}  style="max-width: 42px;">                  
-                  <button type="button" title="Download iso metadata" class="btn btn-info" onclick="downloadISOMetadata(this)" style="max-width: 42px;"
+                  <button type="button" title="Download ISO 19139 metadata (to import into GeoNetwork)" class="btn btn-info" onclick="downloadISOMetadata(this)" style="max-width: 42px;"
                     data-bs-dataset-filename = "{{ dataset.filename }}" {% if not dataset.published %} disabled {% endif %}>
                     <i class="bi bi-code-slash text-white"></i>
                   </button>
