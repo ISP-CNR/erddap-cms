@@ -202,7 +202,18 @@
                             required=True,
                             disabled=y=="sourceName" and x[y][0] != "="%}
                         {% include 'edit/field.html' %}
-                    {% endwith %} 
+                    {% endwith %}
+                    {# a fixed-value station (added by the CMS because the uploaded
+                       file had no station column): say so, it's not obvious from ="..." #}
+                    {% if y == "sourceName" and x[y][0] == "=" and x.get('addAttributes') and
+                          (x['addAttributes'].get('att') or []) | selectattr('@name', 'equalto', 'cf_role')
+                                                              | selectattr('#text', 'equalto', 'timeseries_id') | list %}
+                      <div class="form-text mt-n2 mb-3">
+                        <i class="bi bi-info-circle"></i>
+                        Same value for the whole file: the uploaded file has no site column, so every row belongs
+                        to this one site. You can change the code here (keep the <code>="..."</code> format).
+                      </div>
+                    {% endif %}
                   {% endif %}
                 {% endfor %}
               </div>

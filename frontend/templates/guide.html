@@ -76,31 +76,41 @@
         variables, or doesn't fit the other options.</li>
     </ul>
     <p class="card-text">
-      The common case is the simplest one: one file, one station, a single fixed latitude/longitude for the
-      whole dataset - if that's your data, there's nothing extra to do. If the file has no station column at
-      all, the CMS adds one for you automatically (a <code>station_id</code> variable, visible on the edit
-      page's Simple form) and treats the whole file as one single station.
+      Here a <b>site</b> is any fixed place where the data were measured: a station, a mooring, a plot, a
+      sampling point. The common case is the simplest one: one file, one site, a single fixed latitude/longitude
+      for the whole dataset - if that's your data, there's nothing extra to do. If the file has no site column at
+      all, the CMS adds one for you automatically and treats the whole file as one single site: the creation form
+      then shows an optional <b>Site ID</b> field for a short code of the site (e.g. <code>CCT</code>), and if you
+      leave it empty the site is called <code>site_1</code>. In ERDDAP this column is always called
+      <code>station_id</code> (also visible on the edit page's Simple form, where you can change its value later).
+      If the coordinates in such a file are spread over more than about 100 m, the form also warns you, in case
+      the file actually holds several measuring points.
     </p>
     <p class="card-text">
-      "Fixed location" is per station, not per dataset, though - a single Time Series (or Time Series Profile) dataset
-      can hold data from <b>many different stations</b>, as long as the file has a column identifying which
-      station each row belongs to, like in this
+      "Fixed location" is per site, not per dataset, though - a single Time Series (or Time Series Profile) dataset
+      can hold data from <b>many different sites</b>, as long as the file has a column identifying which
+      site each row belongs to, like in this
       <a href="{{ url_for('static', filename='examples/multi_station_timeseries_example.csv') }}">example CSV</a>
-      (3 stations, 3 rows each - same latitude/longitude repeated for every row of the same station).
+      (3 sites, 3 rows each - same latitude/longitude repeated for every row of the same site).
     </p>
     <p class="card-text">
-      For a <b>CSV</b>, the CMS decides which column identifies the station by its name: any column containing
-      "station" (e.g. <code>Station_ID</code>). If your station column isn't picked up, the fix is simple:
-      rename it to include "station" and re-upload
+      For a <b>CSV</b>, the CMS decides which column identifies the site by its name: first one of
+      <code>station_id</code>, <code>station</code>, <code>station_code</code>, <code>station_name</code>,
+      <code>site_id</code>, <code>site</code>, <code>site_code</code>, <code>site_name</code>,
+      <code>platform_id</code>, <code>platform</code>, <code>platform_code</code>, <code>platform_name</code>
+      (upper/lower case and spaces don't matter, e.g. <code>Station ID</code>), otherwise any column containing
+      "station". Columns with decimal numbers (e.g. <code>station_depth</code>) are never used. The creation form
+      tells you which column it picked. If your site column isn't picked up, the fix is simple:
+      rename it to <code>site_id</code> (or <code>station_id</code>) and re-upload
       <i class="bi bi-info-circle" tabindex="0" data-bs-toggle="popover" data-bs-trigger="hover focus"
-         data-bs-placement="top" data-bs-content="What actually makes ERDDAP treat a column as &quot;the station&quot; is a marker called cf_role=&quot;timeseries_id&quot; in the dataset's underlying XML definition - the CMS sets it for you based on the column name. It can't be set manually on the edit page (only an admin can, via the XML tab), so renaming and re-uploading is the way to fix it."></i>.
+         data-bs-placement="top" data-bs-content="What actually makes ERDDAP treat a column as &quot;the site&quot; is a marker called cf_role=&quot;timeseries_id&quot; in the dataset's underlying XML definition - the CMS sets it for you based on the column name. It can't be set manually on the edit page (only an admin can, via the XML tab), so renaming and re-uploading is the way to fix it."></i>.
     </p>
     <p class="card-text">
       A <b>NetCDF</b> file gets an extra, more reliable path: if it already declares <code>cf_role="timeseries_id"</code>
       on some variable natively - whatever it's named, e.g. <code>platform_id</code> - the CMS uses that
       directly; the name-matching rule above is only a fallback for when the file doesn't declare it already.
       Likewise, if the file already declares a supported CF featureType, the CMS trusts that over whatever
-      dataset type is picked here. Two matching example NetCDF files (same 3-station data as the CSV above) -
+      dataset type is picked here. Two matching example NetCDF files (same 3-site data as the CSV above) -
       both validate cleanly on ERDDAP:
     </p>
     <ul>

@@ -92,12 +92,31 @@
               <label class="mt-2" for="typesdataset">Dataset type</label>
               <i data-bs-toggle="tooltip" data-bs-title="Hover the mouse on a selection to see its description" class="bi bi-info-circle"></i>
               <br>
-              <select class="form-control mt-2" aria-label="Default select data type" name="cdm_data_type" id="cdm_data_type">
+              <select class="form-control mt-2" aria-label="Default select data type" name="cdm_data_type" id="cdm_data_type" onchange="updateStationFields()">
                 <option value="TimeSeries"  title="TimeSeries is a sequence of measurements (e.g., sea water temperature) taken at one, fixed, latitude, longitude, depth (or altitude) location." selected>Time Series</option>                
                 <option value="TimeSeriesProfile" title="TimeSeriesProfile is for a sequence of profiles taken at one, fixed, latitude longitude location. Each profile is a set of measurements taken at multiple altitudes or depths. ">Time Series Profile</option>
                 <option id="grid_option" value="Grid" title="Grid">Grid</option>
                 <option value="Other" title="Other has no requirements. Use it if the dataset doesn't fit one of the other options, notably, if the dataset doesn't include latitude, longitude and time variables">Other</option>
               </select>
+
+              {# station of a Time Series / Time Series Profile: filled in by
+                 updateStationFields() from the file preview's "station" info #}
+              <div id="station-found" class="form-text text-success d-none"></div>
+              <div id="station-coordinates-notice" class="alert alert-warning py-2 px-2 mt-2 mb-0 small d-none">
+                <b>The file has no site column, and its coordinates are not all the same</b><br>
+                <span id="station-coordinates-numbers"></span>
+                <ul class="mb-0 mt-1 ps-3">
+                  <li>If this is <b>one single site</b> (the differences are GPS noise or different decimal precision), you can continue: the whole file will be one site.</li>
+                  <li>If these are <b>different measuring points</b> (stations, sites, plots, a sampling grid), add a column naming each point, e.g. <code>site_id</code> or <code>station_id</code>, and upload the file again. Otherwise ERDDAP will merge all of them into a single site.</li>
+                </ul>
+              </div>
+              <div id="station" class="d-none">
+                <label class="mt-2" for="station_id_input">Site ID <span class="text-muted">(optional, stored as <code>station_id</code>)</span></label>
+                <br><i>It appears that the file doesn't contain a site column. Enter a short code for the site where the data were measured, or leave it empty to use "<span id="station-default-id">site_1</span>".</i>
+                <input type="text" class="form-control mt-2" name="station_id" id="station_id_input" placeholder="e.g. CCT"
+                       pattern="[A-Za-z0-9_\-]{1,32}" maxlength="32"
+                       title="Letters, numbers, '_' and '-' only (max 32 characters)" disabled="disabled">
+              </div>
               <!--<label class="mt-2" for="datasetNameInput">Dataset id</label>
               <input type="text" class="form-control mt-2" name="datasetNameInput" id="datasetNameInput" placeholder="Your dataset id..." pattern="[A-Za-z0-9_]+" required>-->
               <div id="title_summary" style="display: none;">

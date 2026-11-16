@@ -83,9 +83,11 @@ class TestGenerateDatasetXmlAscii:
 
         java_args = shlex.split(command.split("GenerateDatasetsXml", 1)[1])
         assert java_args[0] == "EDDTableFromAsciiFiles"
-        assert java_args[1] == os.path.dirname(csv_file)
+        # GenerateDatasetsXml reads a tweaked copy, in its own directory
+        sample = os.path.join(os.path.dirname(csv_file), utils.GDX_SAMPLE_DIRNAME, os.path.basename(csv_file))
+        assert java_args[1] == os.path.dirname(sample)
         assert java_args[2] == ""          # file name regex
-        assert java_args[3] == csv_file
+        assert java_args[3] == sample
         # infoUrl/institution/summary/title must appear, in the ascii-prompt order
         assert "http://example.org" in java_args
         assert "My Institution" in java_args
@@ -232,3 +234,43 @@ class TestGenerateDatasetXmlGridNc:
         command = mock_run.call_args[0][0][2]
         java_args = shlex.split(command.split("GenerateDatasetsXml", 1)[1])
         assert java_args[0] == "EDDGridFromNcFiles"
+
+
+class TestUploadedFileUntouched:
+    """The uploaded file is what api.py saves as the dataset's data file: the
+    lat/lon header protection must only ever touch GenerateDatasetsXml's copy."""
+
+    def test_header_tweaks_only_in_the_sample_copy(self, tmp_path):
+        path = tmp_path / "rh.csv"
+        original = (
+            "time,Relative humidity,C3-malonic,lat,temperature\n"
+            + "".join(f"2024-01-{d:02d}T00:00:00Z,8{d % 10},0.{d},45.0,1.{d}\n" for d in range(1, 12))
+        )
+        path.write_text(original)
+        log_path = tmp_path / "GenerateDatasetsXml.out"
+
+        with patch.object(utils, "GENERATE_DATASETS_XML_LOG", str(log_path)), \
+             patch("subprocess.run") as mock_run:
+            mock_run.return_value = _mock_success_run(str(log_path), "<dataset>x</dataset>")
+            utils.generate_dataset_xml(str(path), "T", "S", "I", "http://info", "TimeSeries", quiet=True)
+
+        assert path.read_text() == original
+        sample = tmp_path / utils.GDX_SAMPLE_DIRNAME / "rh.csv"
+        assert sample.read_text().splitlines()[0] == "time,Rellaattive humidity,C3-malloonnic,llaatt,temperature"
+
+    def test_units_row_kept_in_the_uploaded_file(self, tmp_path):
+        path = tmp_path / "units.csv"
+        original = (
+            "time,temperature,station\n"
+            "UTC,degree_C,none\n"
+            + "".join(f"2024-01-{d:02d}T00:00:00Z,1.{d},A\n" for d in range(1, 12))
+        )
+        path.write_text(original)
+        log_path = tmp_path / "GenerateDatasetsXml.out"
+
+        with patch.object(utils, "GENERATE_DATASETS_XML_LOG", str(log_path)), \
+             patch("subprocess.run") as mock_run:
+            mock_run.return_value = _mock_success_run(str(log_path), "<dataset>x</dataset>")
+            utils.generate_dataset_xml(str(path), "T", "S", "I", "http://info", "TimeSeries", quiet=True)
+
+        assert path.read_text() == original

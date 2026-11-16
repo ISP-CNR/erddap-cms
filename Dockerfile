@@ -48,7 +48,7 @@ FROM base AS dev
 
 FROM base AS prod
 
-  ARG CMS_VERSION="7.0.2"
+  ARG CMS_VERSION="8.0.0"
   LABEL version="${CMS_VERSION}"
   ENV CMS_VERSION="${CMS_VERSION}"
 

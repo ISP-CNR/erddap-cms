@@ -70,6 +70,64 @@ function updateSubmitButtonState(){
   document.getElementById('dataset-form-rest').classList.toggle('d-none', !ready);
 }
 
+// station/coordinates info from the last file preview (null until it arrives,
+// or if the server couldn't work it out), and the lowercased start of the file
+// as a fallback for the latitude/longitude fields only
+var previewStationInfo = null;
+var fileTextLower = null;
+
+function setFieldVisible(block, visible){
+  block.style.display = visible ? '' : 'none';
+  var input = block.querySelector('input');
+  if (visible) { input.removeAttribute('disabled'); }
+  else { input.setAttribute('disabled', 'disabled'); }
+}
+
+function formatDistance(metres){
+  if (metres < 1000) { return 'about ' + (Math.round(metres / 10) * 10 || metres) + ' m'; }
+  if (metres < 10000) { return 'about ' + (metres / 1000).toFixed(1).replace(/\.0$/, '') + ' km'; }
+  return 'about ' + Math.round(metres / 1000).toLocaleString('en-US') + ' km';
+}
+
+// shows/hides the manual latitude/longitude fields, the Station ID field and the
+// station notices - based on the same rules the server uses to build the XML,
+// so it's re-run whenever the preview arrives or the dataset type changes
+function updateStationFields(){
+  var info = previewStationInfo;
+
+  var hasLatitude = info ? info.has_latitude : (fileTextLower === null || fileTextLower.includes('latitude'));
+  var hasLongitude = info ? info.has_longitude : (fileTextLower === null || fileTextLower.includes('longitude'));
+  setFieldVisible(document.getElementById('latitude'), !hasLatitude);
+  setFieldVisible(document.getElementById('longitude'), !hasLongitude);
+
+  var type = document.getElementById('cdm_data_type').value;
+  var isTimeSeries = (type === 'TimeSeries' || type === 'TimeSeriesProfile');
+
+  var found = document.getElementById('station-found');
+  var notice = document.getElementById('station-coordinates-notice');
+  var stationBlock = document.getElementById('station');
+
+  var stationColumn = info ? info.column : null;
+  found.classList.toggle('d-none', !(isTimeSeries && stationColumn));
+  found.textContent = stationColumn ? '✓ Site column: ' + stationColumn : '';
+
+  var showNotice = !!(isTimeSeries && info && !stationColumn && info.coordinates_vary);
+  notice.classList.toggle('d-none', !showNotice);
+  if (showNotice) {
+    document.getElementById('station-coordinates-numbers').textContent =
+      'Found ' + info.positions.toLocaleString('en-US') + ' different latitude/longitude positions, spread over ' +
+      formatDistance(info.spread_m) + '.';
+  }
+
+  // no station column -> optional short site code (empty = default, e.g. site_1)
+  var needsStation = isTimeSeries && !stationColumn;
+  stationBlock.classList.toggle('d-none', !needsStation);
+  document.getElementById('station_id_input').disabled = !needsStation;
+  if (info && info.default_station_id) {
+    document.getElementById('station-default-id').textContent = info.default_station_id;
+  }
+}
+
 function loadFilePreview(file){
   var previewBlock = document.getElementById('file-preview-block');
   var previewLoading = document.getElementById('file-preview-loading');
@@ -77,6 +135,7 @@ function loadFilePreview(file){
   var contentBlock = document.getElementById('file-preview-content');
 
   previewChecksPassed = false;
+  previewStationInfo = null;
   updateSubmitButtonState();
 
   previewBlock.classList.remove('d-none');
@@ -143,6 +202,8 @@ function loadFilePreview(file){
     }).join('');
 
     contentBlock.classList.remove('d-none');
+    previewStationInfo = data.station || null;
+    updateStationFields();
     previewChecksPassed = !!data.all_checks_passed;
     document.getElementById('file-preview-success').classList.toggle('d-none', !previewChecksPassed);
     updateSubmitButtonState();
@@ -221,25 +282,10 @@ if(file.files.length){
       document.getElementById("grid_option").disabled = false; 
     }
     //console.log(file.files[0].type)
-    if (mimeType == "text/csv" || mimeType == "application/x-netcdf" || mimeType == "application/vnd.ms-excel") {
-      latitude = document.getElementById('latitude');
-      longitde = document.getElementById('longitude');
-
-      if (content.includes("latitude")){
-        latitude.style.display = 'none';
-        latitude.querySelector('input').setAttribute("disabled", "disabled");
-      }else{
-        latitude.style.display = '';
-        latitude.querySelector('input').removeAttribute("disabled");
-      }
-      if (content.includes("longitude")){
-        longitude.style.display = 'none';
-        longitude.querySelector('input').setAttribute("disabled", "disabled");
-      }else{
-        longitude.style.display = '';
-        longitude.querySelector('input').removeAttribute("disabled");
-      }
-    }
+    // only a fallback for the latitude/longitude fields, used if the
+    // preview couldn't tell (see updateStationFields)
+    fileTextLower = (mimeType == "text/csv" || mimeType == "application/x-netcdf" || mimeType == "application/vnd.ms-excel") ? content : null;
+    updateStationFields();
   };
   reader.readAsText(file.files[0].slice(0,10240));
 }

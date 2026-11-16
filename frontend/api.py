@@ -328,6 +328,14 @@ def dataset_create_newfromfile():
     latitude = '="0.0"' if "latitude" not in request.form else f"=\"{request.form['latitude']}\"" if request.form['latitude'].replace('.','',1).replace('-','',1).isnumeric() else request.form['latitude']
     longitude = '="0.00"'if "longitude" not in request.form else f"=\"{request.form['longitude']}\"" if request.form['longitude'].replace('.','',1).replace('-','',1).isnumeric() else request.form['longitude']
 
+    # short station code, only sent (and only used) when the file has no station
+    # column - empty means fix_generated_xml falls back to DEFAULT_STATION_ID
+    station_id = request.form.get("station_id", "").strip()
+    if station_id and not STATION_ID_PATTERN.match(station_id):
+        return { "result": "error",
+                 "message": "The site ID can only contain letters, numbers, '_' and '-' (max 32 characters)."
+               }, 416
+
     # create temp folder
     with tempfile.TemporaryDirectory() as tempdir:
 
@@ -347,7 +355,7 @@ def dataset_create_newfromfile():
         try:
             xml_content = generate_dataset_xml(temp_filename, title, summary, institution, infoUrl, cdm_data_type, quiet=False)
             dataset_dir = f"{datasets_data_dir}/{datasetID}/"
-            xml_content = fix_generated_xml(xml_content, datasetID, dataset_name, cdm_data_type, creator_name, creator_email, latitude, longitude, dataset_dir, institution, infoUrl, temp_filename, license)
+            xml_content = fix_generated_xml(xml_content, datasetID, station_id, cdm_data_type, creator_name, creator_email, latitude, longitude, dataset_dir, institution, infoUrl, temp_filename, license)
         except Exception as e:
           logger.exception(e)
           return {

@@ -385,6 +385,7 @@ def preview_csv(filename, file_size):
         "warnings": warnings,
         "checks": checks,
         "all_checks_passed": all_passed,
+        "station": _safe_station_info(station_info_csv, filename, delimiter, has_units_row, sample_df),
     }
 
 def preview_netcdf(filename, file_size):
@@ -424,9 +425,195 @@ def preview_netcdf(filename, file_size):
             "warnings": [],
             "checks": [],
             "all_checks_passed": True,
+            "station": _safe_station_info(station_info_netcdf, filename),
         }
     finally:
         ds.close()
+
+# --- station column / coordinates detection --------------------------------
+# shared by the upload preview (to decide what to show in the creation form) and
+# by fix_generated_xml (to decide what goes in the XML), so the form always
+# matches what actually ends up in the dataset
+
+# used as the station_id of a TimeSeries/TimeSeriesProfile whose file has no
+# station column, when the user doesn't type a code of their own in the form
+# (the form calls it "site"; the XML variable stays station_id)
+DEFAULT_STATION_ID = "site_1"
+# what a user-typed station code may look like: short, and safe to bake into
+# a sourceName="..." literal
+STATION_ID_PATTERN = re.compile(r'^[A-Za-z0-9_-]{1,32}$')
+
+# column names taken as "the station" as they are, in order of preference -
+# only if none of them is in the file, any column containing "station" is used
+STATION_COLUMN_EXACT_NAMES = [
+    "station_id", "station", "station_code", "station_name",
+    "site_id", "site", "site_code", "site_name",
+    "platform_id", "platform", "platform_code", "platform_name",
+]
+
+# beyond this spread, a file with no station column gets a (non-blocking) notice
+# that its coordinates may belong to more than one measuring point. Low on
+# purpose: plots/chambers of a single field site can sit only ~100 m apart
+COORDINATE_SPREAD_NOTICE_M = 100
+
+def _normalize_column_name(name):
+    return re.sub(r'[^a-z0-9]+', '_', str(name).lower()).strip('_')
+
+def pick_station_column(columns):
+    """columns: list of (name, is_float) tuples, in file order.
+    Returns the name of the column to use as the station, or None.
+    Float columns are never a station identifier (e.g. station_depth, station_lat)."""
+    candidates = [name for name, is_float in columns if not is_float]
+    by_normalized_name = {}
+    for name in candidates:
+        by_normalized_name.setdefault(_normalize_column_name(name), name)
+    for exact in STATION_COLUMN_EXACT_NAMES:
+        if exact in by_normalized_name:
+            return by_normalized_name[exact]
+    for name in candidates:
+        if "station" in str(name).lower():
+            return name
+    return None
+
+# real coordinate columns of a CSV, decided by the CMS itself: GenerateDatasetsXml
+# never sees "lat"/"lon" (fix_header hides them, because on its own it would also
+# turn e.g. "longwave_in" or "long_name" into longitude), so fix_generated_xml
+# renames the column picked here to latitude/longitude. The upload preview uses
+# the same rule, so the form only asks for a manual value when there's really none.
+COORDINATE_STEMS = {
+    "latitude": ("latitude", "lat"),
+    "longitude": ("longitude", "lon", "long", "lng"),
+}
+# what may follow the stem, e.g. lat_dd, Lat[degrees_north], Longitude (deg E)
+COORDINATE_SUFFIX_TOKENS = {
+    "dd", "dec", "decimal", "deg", "degree", "degrees", "north", "east", "n", "e",
+    "wgs84", "wgs", "84", "gps",
+}
+
+def _find_coordinate_column(names, coordinate):
+    """coordinate: "latitude" or "longitude". Returns the column name to use, or None."""
+    stems = COORDINATE_STEMS[coordinate]
+    for name in names:
+        tokens = _normalize_column_name(name).split('_')
+        if tokens[0] in stems and set(tokens[1:]) <= COORDINATE_SUFFIX_TOKENS:
+            return name
+    # previous rule, kept as a fallback: any name containing "latitude"/"longitude"
+    for name in names:
+        if coordinate in str(name).lower():
+            return name
+    return None
+
+COORDINATE_ATTRIBUTES = {
+    "latitude": {'long_name': 'Latitude', 'standard_name': 'latitude', 'units': 'degrees_north'},
+    "longitude": {'long_name': 'Longitude', 'standard_name': 'longitude', 'units': 'degrees_east'},
+}
+
+def rename_coordinate_variables(dataVariables):
+    """Gives the destinationName latitude/longitude (plus CF attributes) to the
+    numeric variables picked by _find_coordinate_column from their sourceNames,
+    unless a variable already carries that name. Returns {old destinationName: new}."""
+    renamed = {}
+    for coordinate in ("latitude", "longitude"):
+        if any(coordinate in v['destinationName'].lower() for v in dataVariables):
+            continue
+        candidates = [v for v in dataVariables
+                      if v.get('dataType') in ('float', 'double', 'int', 'short', 'long', 'byte')
+                      and not str(v.get('sourceName', '')).startswith('=')]
+        source = _find_coordinate_column([v['sourceName'] for v in candidates], coordinate)
+        if source is None:
+            continue
+        variable = next(v for v in candidates if v['sourceName'] == source)
+        renamed[variable['destinationName']] = coordinate
+        variable['destinationName'] = coordinate
+        if variable.get('dataType') not in ('float', 'double'):
+            variable['dataType'] = 'double'
+        for att_name, att_value in COORDINATE_ATTRIBUTES[coordinate].items():
+            variable['addAttributes'] = edit_or_add_att(variable.get('addAttributes'), {'#text': att_value, '@name': att_name})
+    return renamed
+
+def coordinates_summary(latitudes, longitudes):
+    """Number of distinct positions and their spread (great-circle distance
+    between opposite corners of their bounding box, in metres - so at most
+    half the Earth's circumference even for a ship crossing hemispheres) -
+    NaN/non-numeric values are ignored."""
+    lat = pd.to_numeric(pd.Series(latitudes), errors='coerce')
+    lon = pd.to_numeric(pd.Series(longitudes), errors='coerce')
+    points = pd.DataFrame({'lat': lat.values, 'lon': lon.values}).dropna()
+    if points.empty:
+        return 0, None
+    positions = len(points.drop_duplicates())
+    lat1, lat2 = np.radians(points.lat.min()), np.radians(points.lat.max())
+    dlon = np.radians(points.lon.max() - points.lon.min())
+    a = np.sin((lat2 - lat1) / 2) ** 2 + np.cos(lat1) * np.cos(lat2) * np.sin(dlon / 2) ** 2
+    return positions, float(2 * 6371008.8 * np.arcsin(np.sqrt(min(1.0, a))))
+
+def build_station_info(station_column, latitude_column, longitude_column, latitudes=None, longitudes=None):
+    info = {
+        "column": station_column,
+        "has_latitude": latitude_column is not None,
+        "has_longitude": longitude_column is not None,
+        "positions": None,
+        "spread_m": None,
+        "coordinates_vary": False,
+        "default_station_id": DEFAULT_STATION_ID,
+    }
+    if station_column is None and latitudes is not None and longitudes is not None:
+        positions, spread = coordinates_summary(latitudes, longitudes)
+        info["positions"] = positions
+        info["spread_m"] = None if spread is None else round(spread)
+        info["coordinates_vary"] = spread is not None and spread > COORDINATE_SPREAD_NOTICE_M
+    return info
+
+def station_info_csv(filename, delimiter, has_units_row, sample_df):
+    columns = [(str(c), pd.api.types.is_float_dtype(sample_df[c])) for c in sample_df.columns]
+    station_column = pick_station_column(columns)
+    names = [name for name, _ in columns]
+    latitude_column = _find_coordinate_column(names, "latitude")
+    longitude_column = _find_coordinate_column(names, "longitude")
+    latitudes = longitudes = None
+    if station_column is None and latitude_column and longitude_column:
+        # the whole file, not just the sample: a second station can start anywhere
+        # read as text (coordinates_summary converts them): a big file whose
+        # columns change type halfway makes pandas' chunked usecols read crash
+        # with "IndexError: list index out of range" while building its
+        # mixed-types warning
+        coords = pd.read_csv(filename, sep=delimiter, skiprows=[1] if has_units_row else None,
+                             usecols=[latitude_column, longitude_column], dtype=str)
+        latitudes, longitudes = coords[latitude_column], coords[longitude_column]
+    return build_station_info(station_column, latitude_column, longitude_column, latitudes, longitudes)
+
+def station_info_netcdf(filename):
+    with nc.Dataset(filename) as ds:
+        # a variable natively declaring cf_role=timeseries_id wins, whatever its name
+        station_column = next((name for name, var in ds.variables.items()
+                               if getattr(var, 'cf_role', None) == 'timeseries_id'), None)
+        if station_column is None:
+            station_column = pick_station_column(
+                # variable-length string variables have the plain `str` type as dtype, with no .kind
+                [(name, getattr(var.dtype, 'kind', '') == 'f') for name, var in ds.variables.items()])
+        names = list(ds.variables.keys())
+
+        # GenerateDatasetsXml renames a NetCDF lat/lon variable to latitude/longitude
+        # when it's recognizable as one (e.g. "lat" with standard_name=latitude),
+        # so on a NetCDF those count too - unlike a CSV "lat" column
+        def netcdf_coordinate(coordinate, short_name):
+            for name, var in ds.variables.items():
+                if (str(getattr(var, 'standard_name', '')).lower() == coordinate
+                        or name.lower() == short_name):
+                    return name
+            return _find_coordinate_column(names, coordinate)
+
+        latitude_column = netcdf_coordinate("latitude", "lat")
+        longitude_column = netcdf_coordinate("longitude", "lon")
+        latitudes = longitudes = None
+        if station_column is None and latitude_column and longitude_column:
+            lat = np.ma.filled(ds.variables[latitude_column][...].astype(float), np.nan).reshape(-1)
+            lon = np.ma.filled(ds.variables[longitude_column][...].astype(float), np.nan).reshape(-1)
+            # different sizes = a grid with separate latitude/longitude axes, no
+            # row-by-row positions to compare (and no station to pick anyway)
+            if lat.size == lon.size:
+                latitudes, longitudes = lat, lon
+    return build_station_info(station_column, latitude_column, longitude_column, latitudes, longitudes)
 
 def generate_dataset_preview(filename, file_size):
     with open(filename, "rb") as f:
@@ -434,6 +621,14 @@ def generate_dataset_preview(filename, file_size):
     if is_nc:
         return preview_netcdf(filename, file_size)
     return preview_csv(filename, file_size)
+
+def _safe_station_info(fn, *args):
+    # the station notice is a convenience: never let it break the whole preview
+    try:
+        return fn(*args)
+    except Exception as e:
+        logger.exception(e)
+        return None
 
 def check_new_file_matches_dataset_schema(filename, expected_source_names):
     # EDDTableFromAsciiFiles aggregates every file under fileDir together at read
@@ -524,6 +719,8 @@ def rollback_replaces(content, replaces):
 
 GENERATE_DATASETS_XML_LOG = "/erddapData/logs/GenerateDatasetsXml.out"
 GENERATE_DATASETS_XML_RELOAD_MINUTES = 10080
+# subdirectory (next to the upload) holding the copy GenerateDatasetsXml reads
+GDX_SAMPLE_DIRNAME = "gdx_sample"
 
 # only the featureType values whose cdm_data_type has dedicated handling in
 # fix_generated_xml (cf_role injection, cdm_timeseries_variables, depth/profile_id
@@ -570,19 +767,28 @@ def _build_args_for_ascii(filename, infoUrl, institution, summary, title):
     delimiter = find_delimiter(filename)
     first_data_row = check_header_csv(filename, delimiter)
 
+    # the header/units-row tweaks below are only for GenerateDatasetsXml's
+    # benefit: make them on a separate copy, never on the uploaded file itself,
+    # which api.py then saves as the dataset's real data file. Writing them back
+    # into the upload (as happened from 2026-09-29) left e.g. "Rellaattive humidity"
+    # in the saved file while the XML asks for "Relative humidity", so ERDDAP
+    # served that column empty, with no error anywhere.
+    sample_dir = os.path.join(os.path.dirname(filename), GDX_SAMPLE_DIRNAME)
+    os.makedirs(sample_dir, exist_ok=True)
+    sample_filename = os.path.join(sample_dir, os.path.basename(filename))
+
     replaces = None
     with open(filename, "rb") as f:
         # fix lon and lat in header names
         header, replaces = fix_header(f.readline())
-        if replaces or first_data_row != 2:
-            if first_data_row != 2:
-                f.readline()
-            data_lines = f.read()
-            with open(filename, "wb") as out:
-                out.write(header)
-                if first_data_row != 2:
-                    out.write("\n".encode())
-                out.write(data_lines)
+        if first_data_row != 2:
+            f.readline()
+        data_lines = f.read()
+    with open(sample_filename, "wb") as out:
+        out.write(header)
+        if first_data_row != 2:
+            out.write("\n".encode())
+        out.write(data_lines)
 
     with open(filename, 'rb') as f:
         charset = chardet.detect(f.read(5000))['encoding']
@@ -601,7 +807,7 @@ def _build_args_for_ascii(filename, infoUrl, institution, summary, title):
         "",                              # standardizeWhat
         "",                              # cacheFromUrl
     ]
-    return args, replaces
+    return args, replaces, sample_filename
 
 def _build_args_for_multidim_nc(filename, infoUrl, institution, summary, title):
     ds = nc.Dataset(filename)
@@ -624,7 +830,7 @@ def _build_args_for_multidim_nc(filename, infoUrl, institution, summary, title):
         "",                              # treatDimensionsAs
         "",                              # cacheFromUrl
     ]
-    return args, None
+    return args, None, filename
 
 NC_DTYPE_TO_ERDDAP_TYPE = {
     'float64': 'double', 'float32': 'float',
@@ -675,7 +881,7 @@ def _build_args_for_grid_nc(filename):
         str(GENERATE_DATASETS_XML_RELOAD_MINUTES),
         "",                              # cacheFromUrl
     ]
-    return args, None
+    return args, None, filename
 
 EDDTYPE_ARG_BUILDERS = {
     "EDDTableFromAsciiFiles": lambda filename, infoUrl, institution, summary, title:
@@ -688,12 +894,15 @@ EDDTYPE_ARG_BUILDERS = {
 
 def generate_dataset_xml(filename, title, summary, institution, infoUrl, cdm_data_type, latitude=None, longitude=None, quiet=False):
     EDDType = _detect_eddtype(filename, cdm_data_type)
-    type_args, replaces = EDDTYPE_ARG_BUILDERS[EDDType](filename, infoUrl, institution, summary, title)
+    # gdx_filename: the file GenerateDatasetsXml actually reads - for ascii a
+    # tweaked copy in its own directory (see _build_args_for_ascii), so the
+    # uploaded file stays as it is
+    type_args, replaces, gdx_filename = EDDTYPE_ARG_BUILDERS[EDDType](filename, infoUrl, institution, summary, title)
 
     # GenerateDatasetsXml accepts every interactive answer as a positional command-line
     # argument (in prompt order); passing them all makes it run fully non-interactively,
     # so no pty/expect driver (pexpect) is needed - a plain subprocess call is enough.
-    args = [EDDType, os.path.dirname(filename), ""] + [filename] + type_args
+    args = [EDDType, os.path.dirname(gdx_filename), ""] + [gdx_filename] + type_args
     quoted_args = " ".join(shlex.quote(str(a)) for a in args)
     command = (
         'cd /usr/local/tomcat/webapps/erddap/WEB-INF/; '
@@ -750,7 +959,7 @@ def has_cf_role(dataVariable, value="timeseries_id"):
             return True
     return False
 
-def fix_generated_xml(xml, datasetID, dataset_name, cdm_data_type, creator_name,creator_email, latitude, longitude, dataset_dir, institution, infoUrl, temp_filename, license="CC-BY-4.0"):
+def fix_generated_xml(xml, datasetID, station_id, cdm_data_type, creator_name,creator_email, latitude, longitude, dataset_dir, institution, infoUrl, temp_filename, license="CC-BY-4.0"):
     # uncomment sourceAttributes nodes
     xml = xml.replace('<!-- sourceAttributes>', '<sourceAttributes>').replace('</sourceAttributes -->', '</sourceAttributes>')
 
@@ -762,6 +971,24 @@ def fix_generated_xml(xml, datasetID, dataset_name, cdm_data_type, creator_name,
         existing_names = {v['destinationName'] for v in mydict['dataset']['dataVariable']}
         for dropped in _dropped_scalar_dataVariables(temp_filename, existing_names):
             mydict['dataset']['dataVariable'].append(dropped)
+
+    # a CSV's real lat/lon columns were hidden from GenerateDatasetsXml (see
+    # fix_header): name them latitude/longitude now, with the same rule the
+    # upload preview used to decide whether to ask for manual coordinates
+    # (on a NetCDF GenerateDatasetsXml normally does it itself: this is then a no-op)
+    if str(mydict['dataset'].get('@type', '')).startswith('EDDTable'):
+        renamed = rename_coordinate_variables(mydict['dataset']['dataVariable'])
+        # GenerateDatasetsXml may already list the old names (e.g. "lon") in
+        # subsetVariables: ERDDAP refuses to load a dataset whose subsetVariables
+        # name a variable that doesn't exist
+        current_subset = get_att_value(mydict['dataset']['addAttributes'], 'subsetVariables')
+        if renamed and current_subset:
+            subset = []
+            for name in (n.strip() for n in current_subset.split(',')):
+                name = renamed.get(name, name)
+                if name and name not in subset:
+                    subset.append(name)
+            mydict['dataset']['addAttributes'] = edit_or_add_att(mydict['dataset']['addAttributes'], {'#text': ", ".join(subset), '@name': 'subsetVariables'})
 
     mydict['dataset']['@datasetID'] = datasetID
     mydict['dataset']['fileDir'] = dataset_dir
@@ -824,7 +1051,9 @@ def fix_generated_xml(xml, datasetID, dataset_name, cdm_data_type, creator_name,
             "station":
                 {'dataType': 'String',
                 'destinationName': 'station_id',
-                'sourceName': f'="{dataset_name}"',
+                # no station column in the file: one fixed value for every row,
+                # the short code typed in the creation form or site_1
+                'sourceName': f'="{station_id or DEFAULT_STATION_ID}"',
                 'addAttributes': {'att': [{'#text': 'timeseries_id',
                     '@name': 'cf_role'},
                 {'#text': 'Id of the station in the TimeSeries',
@@ -861,16 +1090,31 @@ def fix_generated_xml(xml, datasetID, dataset_name, cdm_data_type, creator_name,
         timeseries_variables = []
         # se una di queste assomiglia a station, latitude, longitude allora mettila, altrimenti template con placeholder
         for required_column in ["station", "latitude", "longitude"]:
-            if required_column == "station" and existing_timeseries_id_variable:
-                timeseries_variables.append(existing_timeseries_id_variable)
+            if required_column == "station":
+                if existing_timeseries_id_variable:
+                    timeseries_variables.append(existing_timeseries_id_variable)
+                    continue
+                # same rule as the upload preview (pick_station_column): exact
+                # names first, then any name containing "station", never a float
+                station_variable = pick_station_column(
+                    [(v['destinationName'], v.get('dataType') in ('float', 'double'))
+                     for v in mydict['dataset']['dataVariable']])
+                if station_variable:
+                    for dataVariable in mydict['dataset']['dataVariable']:
+                        if dataVariable['destinationName'] == station_variable:
+                            dataVariable['addAttributes'] = edit_or_add_att(dataVariable['addAttributes'], {'#text': 'timeseries_id', '@name': 'cf_role'})
+                            break
+                    timeseries_variables.append(station_variable)
+                else:
+                    template = templates["station"]
+                    mydict['dataset']['dataVariable'].append(template)
+                    timeseries_variables.append(template['destinationName'])
                 continue
 
             for dataVariable in mydict['dataset']['dataVariable']:
                 variable = dataVariable['destinationName']
 
                 if required_column in variable.lower():
-                    if required_column == "station":
-                        dataVariable['addAttributes'] = edit_or_add_att(dataVariable['addAttributes'], {'#text': 'timeseries_id', '@name': 'cf_role'})
                     timeseries_variables.append(variable)
                     break
             else:
