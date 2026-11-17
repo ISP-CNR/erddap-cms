@@ -125,19 +125,27 @@ label[for=dt-length-0]
   text-decoration: underline;
 }
 .dataset-cell .dataset-meta {
-  margin-top: .1rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem;
+  margin: .2rem 0 .15rem;
 }
+/* one soft purple badge per CMS user: stands apart from the blue title and
+   the green status badge */
 .dataset-cell .dataset-users {
-  font-size: .78rem;
+  padding: .05em .5em;
+  border-radius: 6px;
+  background: #eeedfe;
+  color: #3c3489;
+  font-size: .8rem;
   font-weight: 500;
-  color: #1f4e79;
   white-space: nowrap;
 }
 .dataset-cell .dataset-users i {
-  margin-right: .2rem;
+  margin-right: .25rem;
 }
 .dataset-cell .dataset-private {
-  margin-left: .4rem;
   padding: .1em .45em;
   border-radius: 999px;
   background: #e3e9f0;   /* grey-blue: yellow is kept for "Waiting for admin" */

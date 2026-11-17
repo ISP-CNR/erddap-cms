@@ -239,7 +239,10 @@
                the same place on every row whatever the title length #}
             <div class="dataset-meta">
               {# no permission rows means nobody but the admins can manage it #}
-              <span class="dataset-users" data-bs-toggle="tooltip" data-bs-title="{{ 'CMS users with access to this dataset' if dataset.users else 'Not assigned to any user: only admins can manage it' }}"><i class="bi bi-person"></i>{{ dataset.users | join(', ') | default('admin', True) }}</span>
+              {# one badge per CMS user, so a long list wraps badge by badge #}
+              {% for user in dataset.users or ['admin'] %}
+                <span class="dataset-users" data-bs-toggle="tooltip" data-bs-title="{{ 'CMS user with access to this dataset' if dataset.users else 'Not assigned to any user: only admins can manage it' }}"><i class="bi bi-person"></i>{{ user }}</span>
+              {% endfor %}
               {% if dataset.accessible_to %}
                 <span class="dataset-private" data-bs-toggle="tooltip" data-bs-title="Accessible only to: {{dataset.accessible_to}}"><i class="bi bi-lock-fill"></i>Private</span>
               {% endif %}
