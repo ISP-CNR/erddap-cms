@@ -136,15 +136,16 @@ label[for=dt-length-0]
 .dataset-cell .dataset-users {
   padding: .05em .5em;
   border-radius: 6px;
-  background: transparent;
-  color: #343a40;
-  border: 1px solid #adb5bd;
+  background: #e9ecef;   /* same grey as "Not validated" */
+  color: #212529;
+  border: 1px solid #adb5bd;   /* same border as "Not validated" */
   font-size: .8rem;
   font-weight: 500;
   white-space: nowrap;
 }
 .dataset-cell .dataset-users i {
   margin-right: .25rem;
+  color: #1f4e79;   /* same navy as the dataset title and settings button */
 }
 .dataset-cell .dataset-private {
   /* same shape as the user badges, in yellow */
