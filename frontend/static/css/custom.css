@@ -131,13 +131,14 @@ label[for=dt-length-0]
   gap: .25rem;
   margin: .2rem 0 .15rem;
 }
-/* one soft purple badge per CMS user: stands apart from the blue title and
-   the green status badge */
+/* one outlined badge per CMS user: no fill, so it doesn't read as a status
+   (the grey "Not validated" status has a fill) */
 .dataset-cell .dataset-users {
   padding: .05em .5em;
   border-radius: 6px;
-  background: #eeedfe;
-  color: #3c3489;
+  background: transparent;
+  color: #343a40;
+  border: 1px solid #adb5bd;
   font-size: .8rem;
   font-weight: 500;
   white-space: nowrap;
@@ -146,12 +147,14 @@ label[for=dt-length-0]
   margin-right: .25rem;
 }
 .dataset-cell .dataset-private {
-  padding: .1em .45em;
-  border-radius: 999px;
-  background: #e3e9f0;   /* grey-blue: yellow is kept for "Waiting for admin" */
-  color: #3d4f63;
-  font-size: .72rem;
-  font-weight: 600;
+  /* same shape as the user badges, in yellow */
+  padding: .05em .5em;
+  border-radius: 6px;
+  background: #fff3cd;
+  color: #664d03;
+  border: 1px solid #ffc107;
+  font-size: .8rem;
+  font-weight: 500;
   white-space: nowrap;
 }
 .dataset-cell .dataset-private i {
@@ -181,13 +184,14 @@ label[for=dt-length-0]
   font-size: .75rem;
   font-weight: 600;
   padding: .2em .6em;
-  border-radius: 999px;
+  border-radius: 6px;     /* same shape as the user badges */
+  border: 1px solid;      /* colour set per status below */
   white-space: nowrap;
 }
-.status-live    { background: #d1f0dc; color: #146c2e; }
-.status-waiting { background: #ffc107; color: #000; }   /* Bootstrap yellow, like "Add new dataset" */
-.status-ready   { background: #d6ecf7; color: #0f5578; }
-.status-draft   { background: #e9ecef; color: #495057; }
+.status-live    { background: #d1f0dc; color: #146c2e; border-color: #8fd3a8; }
+.status-waiting { background: #ffc107; color: #000;    border-color: #d9a300; }   /* Bootstrap yellow, like "Add new dataset" */
+.status-ready   { background: #d6ecf7; color: #0f5578; border-color: #9cc9e3; }
+.status-draft   { background: #e9ecef; color: #495057; border-color: #adb5bd; }
 
 /* Welcome box above the dataset list */
 .welcome-box {
@@ -239,7 +243,8 @@ label[for=dt-length-0]
   font-size: .78rem;
   font-weight: 600;
   padding: .2em .7em;
-  border-radius: 999px;
+  border-radius: 6px;
+  border: 1px solid #d9a300;
   background: #ffc107;
   color: #000;
 }
