@@ -39,6 +39,11 @@ def _compatible(unit, canonical):
   return canonical_unit is None or unit.is_convertible(canonical_unit)
 
 
+# common unit symbols, optionally with an exponent: the only pieces a missing
+# space is put between (see _candidates)
+_COMMON = re.compile(r"^(?:[munµk]?(?:m|s|g|mol|W|J|Pa|N|V|K|S|L)|h|min|d|hPa)(?:\^?-?\d+)?$")
+
+
 def _candidates(units):
   """Likely intended spellings: "ms-1" -> "m s-1", "Wm-2" -> "W m-2",
   "degree N" -> "degree", "deg C" -> "degree_C"."""
@@ -51,13 +56,14 @@ def _candidates(units):
   # a trailing word that is not part of the unit ("degree N")
   if ' ' in units:
     add(units.rsplit(' ', 1)[0])
-  # a space missing between two units ("ms-1", "Wm-2"): try every split
-  # point inside a word, keeping it only if both halves are units themselves
+  # a space missing between two units ("ms-1", "Wm-2", "kgm-2"): split only
+  # between common unit symbols, otherwise "mag" (magnitude) would become
+  # "m ag" and "gC" (grams of carbon) "g C" (coulomb)
   for i in range(1, len(units)):
     if units[i - 1] != ' ' and units[i] != ' ':
       left = units[:i].rsplit(' ', 1)[-1]
       right = units[i:].split(' ', 1)[0]
-      if _parse(left) is not None and _parse(right) is not None:
+      if _COMMON.match(left) and _COMMON.match(right):
         add(units[:i] + ' ' + units[i:])
   return seen
 
