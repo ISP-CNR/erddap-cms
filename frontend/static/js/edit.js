@@ -16,6 +16,45 @@ if(textArea) {
 // get the dataset metadata as a JS object
 const datasetObj = dataset;
 
+// Save errors are shown in a red box under the Save button: the page is
+// reloaded only when the server actually saved, so nothing typed is lost.
+function showSaveError(message) {
+  let box = document.getElementById('save_error');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'save_error';
+    box.className = 'alert alert-danger small mt-2 mb-0';
+    const row = document.querySelector('button[onclick^="save("]')?.closest('.d-flex')?.parentElement;
+    if (row) row.after(box); else document.body.prepend(box);
+  }
+  box.textContent = message;
+  box.scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
+
+async function postSave(id, text, onSaved) {
+  try {
+    const response = await fetch(`${URL_PATH}/api/dataset/xml/save?id=${id}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: text })
+    });
+    if (!response.ok) {
+      let detail = '';
+      try {
+        const json = await response.json();
+        detail = json.error || json.message || '';
+      } catch (e) {
+        detail = '';
+      }
+      showSaveError(`Not saved: ${detail || 'the server refused the changes (error ' + response.status + ')'}.`);
+      return;
+    }
+    onSaved();
+  } catch (e) {
+    showSaveError('Not saved: the server could not be reached.');
+  }
+}
+
 function save(id) {
 
   var tabEl = document.querySelector('button[data-bs-toggle="tab"].active');
@@ -25,33 +64,25 @@ function save(id) {
     // check form validity
     var form = document.getElementById("datasetForm");
     if (form.checkValidity() === false){
-        form.reportValidity();   
-        return; 
+        // some fields (e.g. contributor_institution, hidden behind its
+        // TomSelect widget) cannot show the browser's own message: list them
+        // (only fields of this form: "New attribute name" belongs to another)
+        const problems = [...form.querySelectorAll(':invalid')]
+          .filter(el => el.form === form && el.validationMessage)
+          .map(el => `${el.name || el.id}: ${el.validationMessage}`);
+        showSaveError(`Not saved: ${[...new Set(problems)].join(' ')}`);
+        return;
     }
     let xml = generateXMLfromForm();
 
-    fetch(`${URL_PATH}/api/dataset/xml/save?id=${id}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({ text : xml })
-    })
-    .then(response => {
+    postSave(id, xml, () => {
       original_xml = xml;
       location.reload(true);
     });
   }
 
   if(tabEl != null && tabEl.id == 'nav-xml-tab') {
-    fetch(`${URL_PATH}/api/dataset/xml/save?id=${id}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({ text : myCodeMirror.getValue() })
-    })
-    .then(response => {
+    postSave(id, myCodeMirror.getValue(), () => {
       location.reload(true);
     });
   }
@@ -593,4 +624,9 @@ $(document).ready(() => {
 
   contributorEmail.addEventListener('change', validateContributorEmails);
   contributorName.addEventListener('change', validateContributorEmails);
+
+  // also when the page opens: a dataset saved before these checks existed
+  // may already have mismatched lists, and the server refuses to save it
+  validateContributorInstitutions();
+  validateContributorEmails();
 });
