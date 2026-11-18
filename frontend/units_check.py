@@ -62,11 +62,34 @@ def _candidates(units):
   return seen
 
 
+def check_time_format(units):
+  """Typical mistakes in an ERDDAP (Java) time format such as "yyyy-MM-dd":
+  "mm" is minutes, "DD" day of the year, "YYYY" the week-based year.
+  Returns None or {"message", "suggestion"}."""
+  problems, fixed = [], units
+  if 'mm' in units and 'MM' not in units:
+    # no month at all: the first "mm" is meant as month ("yyyy-mm-dd",
+    # "dd/mm/yyyy"); a later one after "HH:" stays minutes
+    problems.append('"mm" means minutes, the month is "MM"')
+    fixed = fixed.replace('mm', 'MM', 1)
+  if 'DD' in units:
+    problems.append('"DD" means day of the year, the day of the month is "dd"')
+    fixed = fixed.replace('DD', 'dd')
+  if 'YYYY' in units:
+    problems.append('"YYYY" is the week-based year, the calendar year is "yyyy"')
+    fixed = fixed.replace('YYYY', 'yyyy')
+  if not problems:
+    return None
+  return {"message": f'Time format "{units}": ' + '; '.join(problems) + '.', "suggestion": fixed}
+
+
 def check(units, standard_name=None):
   """Returns None if the units look right, else {"message", "suggestion"}."""
   units = (units or '').strip()
-  if not units or units == 'null' or _TIME_FORMAT.search(units):
+  if not units or units == 'null':
     return None
+  if _TIME_FORMAT.search(units):
+    return check_time_format(units)
   canonical = CANONICAL_UNITS.get((standard_name or '').strip())
   unit = _parse(units)
   if unit is not None and _compatible(unit, canonical):
