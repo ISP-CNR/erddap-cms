@@ -16,16 +16,16 @@ if(textArea) {
 // get the dataset metadata as a JS object
 const datasetObj = dataset;
 
-// Save errors are shown in a red box under the Save button: the page is
+// Save errors are shown in a red box under the dataset title: the page is
 // reloaded only when the server actually saved, so nothing typed is lost.
 function showSaveError(message) {
   let box = document.getElementById('save_error');
   if (!box) {
     box = document.createElement('div');
     box.id = 'save_error';
-    box.className = 'alert alert-danger small mt-2 mb-0';
-    const row = document.querySelector('button[onclick^="save("]')?.closest('.d-flex')?.parentElement;
-    if (row) row.after(box); else document.body.prepend(box);
+    box.className = 'alert alert-danger small mx-2 mb-3';
+    const titleRow = document.getElementById('dataset_title')?.closest('.row');
+    if (titleRow) titleRow.after(box); else document.body.prepend(box);
   }
   box.textContent = message;
   box.scrollIntoView({ block: 'center', behavior: 'smooth' });
