@@ -510,6 +510,87 @@ function resetIfInvalid(el, rowID) {
   checkStandardName(el, rowID, true);
 }
 
+// ---- units: checked with UDUNITS on the server (api/units/check) --------
+// Warnings only: a unit is never emptied or rewritten unless the user clicks
+// the proposed fix.
+function variableNameOf(el) {
+  // variable cards are titled "#N - destinationName"
+  const title = el.closest('.card[id^="collapsible_"]')?.querySelector('h6')?.textContent || '';
+  return title.split(' - ').slice(1).join(' - ').trim() || '?';
+}
+
+function unitsFields() {
+  return [...document.querySelectorAll("[id^='varattr_'][name='units'], [id^='axis_varattr_'][name='units']")];
+}
+
+function standardNameFor(unitsEl) {
+  const sn = document.getElementById(unitsEl.id.replace(/units$/, 'standard_name'));
+  return sn ? sn.value : '';
+}
+
+function unitsNote(el, result) {
+  const id = el.id + '_unitsnote';
+  document.getElementById(id)?.remove();
+  if (!result) return;
+  const note = document.createElement('div');
+  note.id = id;
+  note.className = 'small text-warning-emphasis mt-1';
+  note.textContent = result.message + ' ';
+  if (result.suggestion) {
+    const fix = document.createElement('a');
+    fix.href = '#';
+    fix.textContent = `Use "${result.suggestion}"`;
+    fix.addEventListener('click', event => {
+      event.preventDefault();
+      el.value = result.suggestion;
+      checkUnits([el]);
+    });
+    note.appendChild(fix);
+  }
+  document.getElementById(el.id + '_group')?.appendChild(note);
+}
+
+async function checkUnits(fields) {
+  if (!fields.length) return [];
+  try {
+    const response = await fetch(`${URL_PATH}/api/units/check`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: fields.map(el => ({ units: el.value, standard_name: standardNameFor(el) })) })
+    });
+    const results = await response.json();
+    fields.forEach((el, i) => unitsNote(el, results[i]));
+    return results;
+  } catch (e) {
+    return [];
+  }
+}
+
+document.addEventListener("DOMContentLoaded", async function() {
+  const fields = unitsFields();
+  const results = await checkUnits(fields);
+  const wrong = fields.map((el, i) => results[i] ? `${variableNameOf(el)} ("${el.value}")` : null).filter(Boolean);
+  if (wrong.length) {
+    const notice = document.createElement('div');
+    notice.className = 'alert alert-warning small';
+    notice.id = 'units_notice';
+    notice.textContent = `${wrong.length} units look wrong (checked with UDUNITS, the unit library CF uses): ` +
+      `${wrong.join(', ')}. Open each variable to see why and the proposed fix; nothing is changed unless you apply it.`;
+    const after = document.getElementById('standard_name_notice') || document.getElementById('variables_heading');
+    if (after) after.after(notice); else document.getElementById('datasetForm')?.prepend(notice);
+  }
+  // re-check a variable when its units or standard_name change
+  document.addEventListener('change', event => {
+    const el = event.target;
+    if (!el.id) return;
+    if (el.name === 'units') checkUnits([el]);
+    if (el.name === 'standard_name') {
+      const units = document.getElementById(el.id.replace(/standard_name$/, 'units'));
+      if (units) checkUnits([units]);
+    }
+  });
+});
+
 // values already in the dataset: same rule, applied when the page opens
 document.addEventListener("DOMContentLoaded", function() {
   const removed = [];

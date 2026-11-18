@@ -6,6 +6,7 @@ import multiauth
 from Dataset import Dataset, FORCE_LIST
 from ISO19139 import ISO19139
 import gcmd
+import units_check
 import base64
 import tempfile
 import netCDF4 as nc
@@ -817,3 +818,12 @@ def search_data():
 def gcmd_keyword_list():
   # full GCMD Science Keywords list for the keyword picker on the edit page
   return jsonify(gcmd.gcmd_keywords())
+
+@app.route(f"{URL_PATH}/api/units/check", methods=['POST'])
+@multiauth.login_required
+@multiauth.active_required
+def units_check_api():
+  # edit page: [{"units", "standard_name"}, ...] -> same order, None when the
+  # units look right, else {"message", "suggestion"} (warnings only)
+  items = (request.json or {}).get('items', [])[:2000]
+  return jsonify([units_check.check(i.get('units'), i.get('standard_name')) for i in items])
