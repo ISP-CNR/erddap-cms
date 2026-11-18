@@ -1133,7 +1133,10 @@ def fix_generated_xml(xml, datasetID, station_id, cdm_data_type, creator_name,cr
                 'addAttributes': {'att': [{'#text': 'timeseries_id',
                     '@name': 'cf_role'},
                 {'#text': 'Id of the station in the TimeSeries',
-                '@name': 'long_name'}]}},
+                '@name': 'long_name'},
+                # the value is the form's short Site ID code: CF platform_id
+                {'#text': 'platform_id',
+                '@name': 'standard_name'}]}},
             "latitude":
                 {'dataType': 'float',
                 'destinationName': 'latitude',
@@ -1179,6 +1182,11 @@ def fix_generated_xml(xml, datasetID, station_id, cdm_data_type, creator_name,cr
                     for dataVariable in mydict['dataset']['dataVariable']:
                         if dataVariable['destinationName'] == station_variable:
                             dataVariable['addAttributes'] = edit_or_add_att(dataVariable['addAttributes'], {'#text': 'timeseries_id', '@name': 'cf_role'})
+                            # CF name for the station column, unless it already has one:
+                            # a "...name..." column holds names, any other one short codes
+                            if not get_att_value(dataVariable['addAttributes'], 'standard_name'):
+                                platform = 'platform_name' if 'name' in station_variable.lower() else 'platform_id'
+                                dataVariable['addAttributes'] = edit_or_add_att(dataVariable['addAttributes'], {'#text': platform, '@name': 'standard_name'})
                             break
                     timeseries_variables.append(station_variable)
                 else:
