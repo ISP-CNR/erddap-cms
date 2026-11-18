@@ -154,8 +154,15 @@ def _as_list(value):
   return value if isinstance(value, list) else [value]
 
 
+def _unescape(text):
+  """ERDDAP writes non-ASCII letters of generated keywords as "\\u00e5":
+  turn them back into the letter ("ny-\\u00e5lesund" -> "ny-ålesund")."""
+  return re.sub(r"\\u([0-9a-fA-F]{4})", lambda m: chr(int(m.group(1), 16)), text or "")
+
+
 def _words(text):
-  return [w for w in re.split(r"[^a-z0-9]+", (text or "").lower()) if w]
+  # unicode-aware: "Ny-Ålesund" -> ["ny", "ålesund"]
+  return [w for w in re.split(r"[\W_]+", _unescape(text).lower()) if w]
 
 
 def reduce_generated_keywords(dataset_dict):
@@ -164,30 +171,31 @@ def reduce_generated_keywords(dataset_dict):
   ERDDAP fills `keywords` with every variable name, every word of the
   variable names, title and institution, plus "data, earth, science" - often
   60+ entries. Kept: all GCMD keywords, and the other keywords whose words
-  all appear in the title, the summary or a variable's standard_name.
+  all appear in the title (summary and standard names are not used: the
+  summary is often generated from title and institution, and the standard
+  names are already covered by the GCMD keywords ERDDAP derives from them).
   Dropped: variable names copied whole, generic words, and words that only
-  come from variable names (abbreviations like "nee", "gpp", "tke").
+  come from variable names (abbreviations like "nee", "gpp", "tke") unless
+  the title uses them. Escaped letters ("\\u00e5") are written as letters.
   `dataset_dict` is the parsed <dataset> node; returns the new value, or
   None if the dataset has no keywords.
   """
   atts = {a.get("@name"): a.get("#text") or "" for a in _as_list((dataset_dict.get("addAttributes") or {}).get("att"))}
   if not atts.get("keywords"):
     return None
-  allowed = set(_words(atts.get("title")) + _words(atts.get("summary")))
+  allowed = set(_words(atts.get("title")))
   names = set()
   for kind in ("axisVariable", "dataVariable"):
     for var in _as_list(dataset_dict.get(kind)):
       for key in ("sourceName", "destinationName"):
         if isinstance(var.get(key), str):
           names.add(var[key].lower())
-      for att in _as_list((var.get("addAttributes") or {}).get("att")):
-        if att.get("@name") == "standard_name":
-          allowed.update(_words(att.get("#text")))
   kept = []
-  for k in split_keywords(atts["keywords"]):
+  for k in split_keywords(_unescape(atts["keywords"])):
     words = _words(k)
     if is_gcmd(k) or (
         k.lower() not in names and k.lower() not in GENERIC_WORDS
         and words and all(w in allowed for w in words)):
-      kept.append(k)
+      if k not in kept:
+        kept.append(k)
   return ", ".join(kept)
