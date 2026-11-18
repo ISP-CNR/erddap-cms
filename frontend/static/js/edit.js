@@ -443,16 +443,17 @@ function normalizeStandardName(value) {
 }
 
 function standardNameNote(el, text) {
+  // red: the value is removed (units warnings are yellow: the unit stays)
   const group = document.getElementById(el.id + '_group');
   let note = document.getElementById(el.id + '_note');
   if (!text) { if (note) note.remove(); return; }
   if (!note) {
     note = document.createElement('div');
     note.id = el.id + '_note';
-    note.className = 'small text-danger mt-1';
+    note.className = 'alert alert-danger small py-1 px-2 mt-1 mb-0';
     group.appendChild(note);
   }
-  note.textContent = text;
+  note.textContent = '\u26A0 ' + text;
 }
 
 function checkStandardName(el, rowID, fillUnits) {
@@ -532,10 +533,12 @@ function unitsNote(el, result) {
   const id = el.id + '_unitsnote';
   document.getElementById(id)?.remove();
   if (!result) return;
+  // a warning to check, same pale yellow as the summary under "Variables":
+  // the unit itself is never changed
   const note = document.createElement('div');
   note.id = id;
-  note.className = 'small text-warning-emphasis mt-1';
-  note.textContent = result.message + ' ';
+  note.className = 'alert alert-warning small py-1 px-2 mt-1 mb-0';
+  note.textContent = '\u26A0 ' + result.message + ' ';
   if (result.suggestion) {
     const fix = document.createElement('a');
     fix.href = '#';
@@ -571,13 +574,9 @@ document.addEventListener("DOMContentLoaded", async function() {
   const results = await checkUnits(fields);
   const wrong = fields.map((el, i) => results[i] ? `${variableNameOf(el)} ("${el.value}")` : null).filter(Boolean);
   if (wrong.length) {
-    const notice = document.createElement('div');
-    notice.className = 'alert alert-warning small';
-    notice.id = 'units_notice';
-    notice.textContent = `${wrong.length} units look wrong (checked with UDUNITS, the unit library CF uses): ` +
-      `${wrong.join(', ')}. Open each variable to see why and the proposed fix; nothing is changed unless you apply it.`;
-    const after = document.getElementById('standard_name_notice') || document.getElementById('variables_heading');
-    if (after) after.after(notice); else document.getElementById('datasetForm')?.prepend(notice);
+    addVariableIssues('units', `${wrong.length} unit(s) to check`, 'alert-warning',
+      `Units that look wrong (checked with UDUNITS, the unit library CF uses): ${wrong.join(', ')}. ` +
+      `Open each variable to see why and the proposed fix; nothing is changed unless you apply it.`);
   }
   // re-check a variable when its units or standard_name change
   document.addEventListener('change', event => {
@@ -590,6 +589,35 @@ document.addEventListener("DOMContentLoaded", async function() {
     }
   });
 });
+
+// Problems found on the variables, in one collapsed card under "Variables"
+// (div#variables_issues in edit/form.html): a red section for standard
+// names (removed) and a yellow one for units (only to check).
+const variableIssues = {};
+
+function addVariableIssues(kind, summary, cssClass, text) {
+  const host = document.getElementById('variables_issues');
+  if (!host) return;
+  let card = document.getElementById('variables_issues_card');
+  if (!card) {
+    card = document.createElement('div');
+    card.id = 'variables_issues_card';
+    card.className = 'card mb-3';
+    card.innerHTML =
+      '<button type="button" class="card-header btn text-start small fw-bold" data-bs-toggle="collapse" ' +
+      'data-bs-target="#variables_issues_body" aria-expanded="false" aria-controls="variables_issues_body">' +
+      '<span id="variables_issues_title"></span> <span class="fw-normal text-muted">(click to see)</span></button>' +
+      '<div id="variables_issues_body" class="collapse"><div class="card-body pb-1"></div></div>';
+    host.appendChild(card);
+  }
+  const section = document.createElement('div');
+  section.className = `alert ${cssClass} small`;
+  section.textContent = text;
+  card.querySelector('.card-body').appendChild(section);
+  variableIssues[kind] = summary;
+  document.getElementById('variables_issues_title').textContent =
+    '\u26A0 ' + Object.values(variableIssues).join(', ');
+}
 
 // values already in the dataset: same rule, applied when the page opens
 document.addEventListener("DOMContentLoaded", function() {
@@ -605,17 +633,10 @@ document.addEventListener("DOMContentLoaded", function() {
       removed.push(`${variable} ("${before}")`);
     }
   });
-  const form = document.getElementById('datasetForm');
-  if (removed.length && form) {
-    const notice = document.createElement('div');
-    notice.className = 'alert alert-warning small';
-    notice.id = 'standard_name_notice';
-    notice.textContent = `${removed.length} standard_name value(s) are not CF standard names and have been emptied: ` +
-      `${removed.join(', ')}. They will be removed when you save. The attribute is optional: ` +
-      `pick a name from the list if one fits.`;
-    // under the "Variables" heading (edit/form.html), else on top of the form
-    const heading = document.getElementById('variables_heading');
-    if (heading) heading.after(notice); else form.prepend(notice);
+  if (removed.length) {
+    addVariableIssues('standard_name', `${removed.length} standard name(s) removed`, 'alert-danger',
+      `Not CF standard names, emptied and removed when you save: ${removed.join(', ')}. ` +
+      `The attribute is optional: pick a name from the list if one fits.`);
   }
 });
 
