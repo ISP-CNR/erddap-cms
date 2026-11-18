@@ -198,4 +198,10 @@ def reduce_generated_keywords(dataset_dict):
         and words and all(w in allowed for w in words)):
       if k not in kept:
         kept.append(k)
+  # a single word already inside a kept compound keyword is a duplicate
+  # ("ålesund" next to "ny-ålesund")
+  compounds = [k for k in kept if not is_gcmd(k) and len(_words(k)) > 1]
+  kept = [k for k in kept
+          if is_gcmd(k) or len(_words(k)) > 1
+          or not any(_words(k)[0] in _words(c) for c in compounds)]
   return ", ".join(kept)
