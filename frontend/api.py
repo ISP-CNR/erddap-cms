@@ -5,8 +5,7 @@ from main import app
 import multiauth
 from Dataset import Dataset, FORCE_LIST
 from ISO19139 import ISO19139
-import iso_uuid
-import urllib.parse
+import gcmd
 import base64
 import tempfile
 import netCDF4 as nc
@@ -22,7 +21,8 @@ from logger_config import logger
 @app.after_request
 def after_request(response):
   if request.path == f"{URL_PATH}/api/dataset/iso19139":
-    shutil.rmtree('/var/www/html/frontend/metadata')
+    # missing when no XML was written (e.g. dataset not published)
+    shutil.rmtree('/var/www/html/frontend/metadata', ignore_errors=True)
     
   return response
 
@@ -110,39 +110,16 @@ def save(dataset):
                          f"the same number of ';'-separated entries (got {contributor_counts})"
             }, 400
 
-    # metadata_link (the GeoNetwork record URL) is written by the ISO export
-    # from datasets.iso_uuid: only admins can change it (see
-    # iso_uuid.metadata_link_on_save())
-    save_warning = None
-    if new_dataset is not None:
-        try:
-            previous_link = dataset._get_global_attribute('metadata_link')
-        except (KeyError, TypeError):
-            previous_link = ""
-        geonetwork_url = os.environ.get('GEONETWORK_URL', '')
-        link, new_uuid, save_warning = iso_uuid.metadata_link_on_save(
-            multiauth.current_user.is_admin(), _global_attribute('metadata_link'), previous_link,
-            multiauth.get_dataset_iso_uuid(dataset.id), geonetwork_url)
-        if link is not iso_uuid.UNCHANGED:
-            try:
-                filecontent = (iso_uuid.set_metadata_link(filecontent, link) if link
-                               else iso_uuid.remove_metadata_link(filecontent))
-            except ValueError:
-                pass   # no global <addAttributes>: nothing to protect
-        if new_uuid is not iso_uuid.UNCHANGED:
-            multiauth.set_dataset_iso_uuid(dataset.id, new_uuid)
-            app.logger.info("ISO record UUID for %s set by %s: %s", dataset.id,
-                            multiauth.current_user, new_uuid)
-            if new_uuid:
-                try:
-                    record = iso_uuid.gn_record_extras(geonetwork_url, new_uuid)
-                    if not record["exists"]:
-                        save_warning = (f"GeoNetwork has no record {new_uuid}: the next ISO export "
-                                        "will create it with this identifier. Check the link if you "
-                                        "meant an existing record.")
-                except iso_uuid.GeoNetworkUnavailable:
-                    save_warning = (f"GeoNetwork could not be reached to check record {new_uuid}; "
-                                    "the link was saved anyway.")
+    # standard_name is optional and kept only if it is a CF standard name
+    # (same rule as the edit page, here also for the XML tab)
+    try:
+        with open(filepath, encoding='utf-8') as previous:
+            previous_content = previous.read()
+    except OSError:
+        previous_content = None
+    filecontent, removed_standard_names = clean_standard_names(filecontent, previous_content)
+    if removed_standard_names:
+        logger.info("dataset %s: removed standard_name not in the CF table: %s", dataset.id, removed_standard_names)
 
     # Append two new lines after the filecontent if not already present
     if (filecontent[-1] != '\n'):
@@ -748,8 +725,22 @@ def dataset_generate_iso19139():
   iso_metadata.begin_time_period(attribute('time_coverage_start'))
   iso_metadata.end_time_period(attribute('time_coverage_end'))
 
-  iso_metadata.keywords_freetext(get_standard_names_from_info(info))
-  iso_metadata.keep_from_existing_record(gn_extras)
+  # keywords: the GCMD ones in the dataset's ACDD `keywords` are linked to
+  # GeoNetwork's GCMD thesaurus. The other words in `keywords` are not
+  # exported: ERDDAP fills that attribute with generic words (data, earth,
+  # latitude...). Free text stays the variables' standard_names, as before,
+  # plus GCMD paths the thesaurus doesn't have.
+  # (same rule as the edit page: ERDDAP's lower case words like "atmosphere"
+  # or "carbon" are not GCMD keywords even if a GCMD label matches them)
+  user_keywords, _ = gcmd.split_gcmd(attribute('keywords'))
+  gcmd_found = gcmd.lookup_in_geonetwork(iso_metadata.geonetwork_url, user_keywords)
+  freetext = []
+  gcmd_missing = [k for k in user_keywords if k not in gcmd_found and k.startswith("Earth Science >")]
+  for k in gcmd.split_keywords(get_standard_names_from_info(info)) + gcmd_missing:
+    if k not in freetext:
+      freetext.append(k)
+  gcmd_concepts = list(dict.fromkeys(gcmd_found[k] for k in user_keywords if k in gcmd_found))
+  iso_metadata.keywords(freetext, gcmd_concepts)
   
   iso_metadata.generateXML(dataset.id)
 
@@ -819,3 +810,10 @@ def search_data():
     results = {key: value for key, value in data.items() if query in key.lower() or query in value.lower()}
     return jsonify(results) 
 
+
+@app.route(f"{URL_PATH}/api/gcmd/keywords")
+@multiauth.login_required
+@multiauth.active_required
+def gcmd_keyword_list():
+  # full GCMD Science Keywords list for the keyword picker on the edit page
+  return jsonify(gcmd.gcmd_keywords())

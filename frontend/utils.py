@@ -21,6 +21,8 @@ from enum import Enum
 from erddapy import ERDDAP
 from flask_mail import Message
 from logger_config import logger
+import gcmd
+import standardnames
 
 class Protocol(Enum):
     opendap = "WWW:LINK-1.0-http--opendap"
@@ -108,6 +110,80 @@ def get_dataset_titles():
         except Exception:
             continue
     return titles
+
+_CF_VALID_NAMES = set(standardnames.CF_STANDARD_NAMES) | {
+    alias for entry in standardnames.CF_STANDARD_NAMES.values() for alias in entry['alias']}
+_STANDARD_NAME_ATT = re.compile(r'[ \t]*<att name="standard_name">([^<]*)</att>[ \t]*\n?')
+
+
+def _source_has_attributes(xml_text):
+    """CSV datasets have no attributes of their own; every other type
+    (NetCDF, database, remote ERDDAP...) may, and ERDDAP rereads them at
+    every load, so an attribute is dropped there only by writing "null"."""
+    match = re.search(r'<dataset[^>]*\btype="([^"]+)"', xml_text)
+    return not (match and match.group(1) == 'EDDTableFromAsciiFiles')
+
+
+def _variable_blocks(xml_text):
+    return list(re.finditer(r'<(dataVariable|axisVariable)>.*?</\1>', xml_text, re.S))
+
+
+def _source_name(block):
+    match = re.search(r'<sourceName>(.*?)</sourceName>', block, re.S)
+    return match.group(1) if match else None
+
+
+def clean_standard_names(xml_text, old_xml_text=None):
+    """Keep only the standard_name attributes that are CF standard names.
+
+    A name written loosely ("Air Temperature", "air-temperature") is fixed
+    when its normalised form is a CF name; anything else is removed (the
+    attribute is optional). "null" (ERDDAP: ignore the source's value) is
+    kept. When the source may have its own attributes (see
+    _source_has_attributes), a removed name, and a standard_name that was in
+    `old_xml_text` and is now gone (emptied on the edit page), become "null",
+    otherwise ERDDAP would read the name again from the data file.
+    Returns (new text, list of removed values).
+    """
+    removed = []
+    use_null = _source_has_attributes(xml_text)
+
+    def fix(match):
+        value = match.group(1).strip()
+        if value in _CF_VALID_NAMES or value == 'null':
+            return match.group(0)
+        normalised = re.sub(r'[\s-]+', '_', value.lower())
+        if normalised in _CF_VALID_NAMES:
+            return match.group(0).replace('>' + match.group(1) + '<', '>' + normalised + '<')
+        removed.append(value)
+        if use_null:
+            return match.group(0).replace('>' + match.group(1) + '<', '>null<')
+        return ''
+
+    xml_text = _STANDARD_NAME_ATT.sub(fix, xml_text)
+
+    if use_null and old_xml_text:
+        had_standard_name = {
+            _source_name(m.group(0)) for m in _variable_blocks(old_xml_text)
+            if '<att name="standard_name">' in m.group(0)}
+        parts, last = [], 0
+        for m in _variable_blocks(xml_text):
+            block = m.group(0)
+            if _source_name(block) in had_standard_name and '<att name="standard_name">' not in block:
+                if '</addAttributes>' in block:
+                    block = re.sub(r'([ \t]*)</addAttributes>',
+                                   lambda m: m.group(1) + '  <att name="standard_name">null</att>\n' + m.group(1) + '</addAttributes>',
+                                   block, count=1)
+                elif re.search(r'<addAttributes\s*/>', block):
+                    block = re.sub(r'<addAttributes\s*/>', '<addAttributes><att name="standard_name">null</att></addAttributes>', block, 1)
+            parts.append(xml_text[last:m.start()])
+            parts.append(block)
+            last = m.end()
+        parts.append(xml_text[last:])
+        xml_text = ''.join(parts)
+
+    return xml_text, removed
+
 
 def compile_datasets_xml():
     env=os.environ 
@@ -1206,6 +1282,17 @@ def fix_generated_xml(xml, datasetID, station_id, cdm_data_type, creator_name,cr
                 subset_variables.append(column)
         if subset_variables:
             mydict['dataset']['addAttributes'] = edit_or_add_att(mydict['dataset']['addAttributes'], {'#text': ", ".join(subset_variables), '@name': 'subsetVariables'})
+
+    # GenerateDatasetsXml declares the CF table bundled with ERDDAP (v70); the
+    # CMS offers the names of the newer table in standardnames.py
+    mydict['dataset']['addAttributes'] = edit_or_add_att(mydict['dataset']['addAttributes'], {'#text': standardnames.CF_STANDARD_NAME_VOCABULARY, '@name': 'standard_name_vocabulary'})
+
+    # GenerateDatasetsXml fills `keywords` with every variable name and every
+    # word of them (60+ entries); keep the GCMD ones and the meaningful words
+    # (see gcmd.reduce_generated_keywords)
+    reduced_keywords = gcmd.reduce_generated_keywords(mydict['dataset'])
+    if reduced_keywords is not None:
+        mydict['dataset']['addAttributes'] = edit_or_add_att(mydict['dataset']['addAttributes'], {'#text': reduced_keywords, '@name': 'keywords'})
 
     return xmltodict.unparse(mydict, pretty=True, full_document=False)
  

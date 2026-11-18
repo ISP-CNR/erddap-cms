@@ -39,6 +39,9 @@
               {% if x['@name'] == 'license_uri' %}
                 {# derived from the license select above (see edit/field.html) - not user-editable #}
                 <input type="hidden" id="global_license_uri_hidden" name="license_uri" value="{{x['#text']}}">
+              {% elif x['@name'] == 'keywords_vocabulary' %}
+                {# set on save from the keywords picker (see edit.js) - not user-editable #}
+                <input type="hidden" id="global_keywords_vocabulary" name="keywords_vocabulary" value="{{x['#text']}}">
               {% else %}
               {% with field_value=x['#text'],
                       field_id="global_"+x['@name'],
@@ -63,7 +66,14 @@
                   {% endwith %} 
               {% endif %}
               {% endfor %}
-           
+
+            {# keywords is optional, but always offered so GCMD keywords can be picked #}
+            {% if 'keywords' not in atts %}
+              {% with field_id="global_keywords", field_label="keywords", field_value="", required=False %}
+                {% include 'edit/field.html' %}
+              {% endwith %}
+            {% endif %}
+
             {% with field_id="global_empty",
                     field_label="empty",
                     field_value=""%}
@@ -146,7 +156,7 @@
           </div>
         </div>
       {% elif el == 'dataVariable' %}
-        <h5 class="fw-bold">Variables
+        <h5 class="fw-bold" id="variables_heading">Variables
           <a href="{{ url_for('guide') }}#step5" target="_blank" class="fs-6 fw-normal"><i class="bi bi-question-circle"></i> What should I check here? (guide)</a>
         </h5>
         <div class="card mb-3 bg-primary">

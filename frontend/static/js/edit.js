@@ -360,14 +360,41 @@ function generateXMLfromForm() {
   const newAxisVariables = getDataVariablesForXML(axisVariables);
   const newAxisVarAttributes = getDataVarAttrObjectForXML(axisVarAttributes);
 
+  // keywords picked from the GCMD list: declare the vocabulary (ACDD
+  // keywords_vocabulary) so ERDDAP and GeoNetwork know what they are
+  const keywordsSelect = document.getElementById('global_keywords');
+  let keywordsVocabulary = document.getElementById('global_keywords_vocabulary');
+  if (keywordsSelect && keywordsSelect.multiple && !keywordsSelect.classList.contains('deleted_field')) {
+    // everything in this field is a GCMD keyword (free words go in "Other keywords")
+    const hasGcmd = keywordsSelect.selectedOptions.length > 0;
+    if (hasGcmd && !keywordsVocabulary) {
+      data.dataset.addAttributes['#'].push({
+        "att": { "@name": "keywords_vocabulary", "#": "GCMD Science Keywords" }
+      });
+    } else if (hasGcmd) {
+      keywordsVocabulary.value = "GCMD Science Keywords";
+    }
+  }
+
+  // the "Other keywords" field is saved in the same ACDD `keywords`
+  // attribute as the GCMD ones (ERDDAP has only one)
+  const otherKeywords = document.getElementById('keywords_other');
+  const otherKeywordValues = otherKeywords
+    ? Array.from(otherKeywords.selectedOptions).map(option => option.value)
+    : [];
+
   globalInputs.forEach(el => {
     // global attributes
-    if (el.value != "") {
-      const value = el.multiple
-        ? Array.from(el.selectedOptions)
-            .map(option => option.value)
-            .join(";")
-        : (el === licenseInput ? licenseForXML : el.value);
+    let values = el.multiple
+      ? Array.from(el.selectedOptions).map(option => option.value)
+      : null;
+    if (el.id === 'global_keywords') {
+      values = values.concat(otherKeywordValues);
+    }
+    const value = values
+      ? values.join(el.dataset.join || ";")
+      : (el === licenseInput ? licenseForXML : el.value);
+    if (value != "") {
   
       const globalAttr = {
         "att": {
@@ -406,28 +433,47 @@ function generateXMLfromForm() {
 }
 
 
-function resetIfInvalid(el,rowID){
+// standard_name is optional: it is kept only if it is a name of the CF
+// Standard Name Table (datalist standard_name_Options, see edit/form.html),
+// otherwise the field is emptied and a note says what was removed. The
+// units are never changed here (the data may be in degree_C even if the
+// canonical unit is K); they are only suggested when the field is empty.
+function normalizeStandardName(value) {
+  return value.trim().toLowerCase().replace(/[\s-]+/g, '_');
+}
 
-  var options = el.list.options;
-  var found=false;
-
-  for (var i = 0; i< options.length; i++) {
-    if (el.value == options[i].value){
-      found=true;
-      break;
-    }
+function standardNameNote(el, text) {
+  const group = document.getElementById(el.id + '_group');
+  let note = document.getElementById(el.id + '_note');
+  if (!text) { if (note) note.remove(); return; }
+  if (!note) {
+    note = document.createElement('div');
+    note.id = el.id + '_note';
+    note.className = 'small text-danger mt-1';
+    group.appendChild(note);
   }
+  note.textContent = text;
+}
 
-  var prefix = el.id.startsWith("axis_varattr_") ? "axis_varattr_" : "varattr_";
-  var unitsFieldId = prefix+rowID+"units";
-
-  if (found==true){
-    document.getElementById(unitsFieldId).value = document.getElementById('standard_name_Options').options.namedItem(el.value).getAttribute('data-name');
-    add_field(unitsFieldId);
-  }else{
-    document.getElementById(unitsFieldId).value ="";
-    document.getElementById(unitsFieldId).removeAttribute('readonly');
-    delete_field(unitsFieldId);
+function checkStandardName(el, rowID, fillUnits) {
+  const options = document.getElementById('standard_name_Options').options;
+  const original = el.value;
+  // "null" = ERDDAP ignores the data file's own standard_name: shown empty,
+  // the server writes it back on save (see utils.clean_standard_names)
+  if (original.trim() === '' || original.trim() === 'null') { el.value = ''; standardNameNote(el, ''); return; }
+  const name = options.namedItem(original) ? original : normalizeStandardName(original);
+  if (options.namedItem(name)) {
+    el.value = name;
+    standardNameNote(el, '');
+    const prefix = el.id.startsWith("axis_varattr_") ? "axis_varattr_" : "varattr_";
+    const units = document.getElementById(prefix + rowID + "units");
+    if (fillUnits && units && units.value.trim() === '') {
+      units.value = options.namedItem(name).getAttribute('data-name');
+      add_field(units.id);
+    }
+  } else {
+    el.value = '';
+    standardNameNote(el, `"${original}" removed: it is not a CF standard name (choose one from the list or leave it empty).`);
   }
 }
 
@@ -458,6 +504,38 @@ document.addEventListener("DOMContentLoaded", function() {
   licenseInput?.addEventListener('input', updateLicensePreview);
   // the select's inline onchange copies the chosen code into the input first
   licenseInput?.closest('.input-group')?.querySelector('select')?.addEventListener('change', updateLicensePreview);
+});
+
+function resetIfInvalid(el, rowID) {
+  checkStandardName(el, rowID, true);
+}
+
+// values already in the dataset: same rule, applied when the page opens
+document.addEventListener("DOMContentLoaded", function() {
+  const removed = [];
+  document.querySelectorAll("input[list='standard_name_Options']").forEach(el => {
+    const before = el.value.trim();
+    checkStandardName(el, el.dataset.varnum, false);
+    if (before !== '' && before !== 'null' && el.value === '') {
+      // variable cards are collapsed: name the variable in a notice on top
+      // card title is "#N - destinationName"
+      const title = el.closest('.card[id^="collapsible_"]')?.querySelector('h6')?.textContent || '';
+      const variable = title.split(' - ').slice(1).join(' - ').trim() || '?';
+      removed.push(`${variable} ("${before}")`);
+    }
+  });
+  const form = document.getElementById('datasetForm');
+  if (removed.length && form) {
+    const notice = document.createElement('div');
+    notice.className = 'alert alert-warning small';
+    notice.id = 'standard_name_notice';
+    notice.textContent = `${removed.length} standard_name value(s) are not CF standard names and have been emptied: ` +
+      `${removed.join(', ')}. They will be removed when you save. The attribute is optional: ` +
+      `pick a name from the list if one fits.`;
+    // under the "Variables" heading (edit/form.html), else on top of the form
+    const heading = document.getElementById('variables_heading');
+    if (heading) heading.after(notice); else form.prepend(notice);
+  }
 });
 
 document.addEventListener("DOMContentLoaded", function() {

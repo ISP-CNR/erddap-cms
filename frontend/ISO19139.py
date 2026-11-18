@@ -230,8 +230,43 @@ class ISO19139:
       }
     })
 
-  def keywords_freetext(self, value):
-    self.mydict["gmd:MD_Metadata"]["gmd:identificationInfo"]["gmd:MD_DataIdentification"]["gmd:descriptiveKeywords"]["gmd:MD_Keywords"]["gmd:keyword"]["gco:CharacterString"] = value
+  def keywords(self, freetext, gcmd_concepts):
+    # freetext: list of plain keywords; gcmd_concepts: list of (label, uri)
+    # found in GeoNetwork's GCMD thesaurus. Each keyword gets its own
+    # gmd:keyword; the GCMD ones go in their own block that cites the
+    # thesaurus, with a gmx:Anchor to the concept, so GeoNetwork treats them
+    # as thesaurus keywords and not as free text.
+    blocks = []
+    if freetext:
+      blocks.append({"gmd:MD_Keywords": {
+        "gmd:keyword": [{"gco:CharacterString": k} for k in freetext],
+      }})
+    if gcmd_concepts:
+      thesaurus = "external.theme.gcmd-sciencekeywords"
+      blocks.append({"gmd:MD_Keywords": {
+        "gmd:keyword": [{"gmx:Anchor": {"@xlink:href": uri, "#text": label}} for label, uri in gcmd_concepts],
+        "gmd:type": {"gmd:MD_KeywordTypeCode": {
+          "@codeList": "http://standards.iso.org/iso/19139/resources/gmxCodelists.xml#MD_KeywordTypeCode",
+          "@codeListValue": "theme",
+        }},
+        "gmd:thesaurusName": {"gmd:CI_Citation": {
+          "gmd:title": {"gco:CharacterString": "GCMD - Science Keywords"},
+          "gmd:date": {"gmd:CI_Date": {
+            "gmd:date": {"gco:Date": "2015-07-17"},
+            "gmd:dateType": {"gmd:CI_DateTypeCode": {
+              "@codeList": "http://standards.iso.org/iso/19139/resources/gmxCodelists.xml#CI_DateTypeCode",
+              "@codeListValue": "publication",
+            }},
+          }},
+          "gmd:identifier": {"gmd:MD_Identifier": {"gmd:code": {"gmx:Anchor": {
+            "@xlink:href": f"{self.geonetwork_url}/srv/api/registries/vocabularies/{thesaurus}",
+            "#text": f"geonetwork.thesaurus.{thesaurus}",
+          }}}},
+        }},
+      }})
+    if not blocks:
+      blocks.append({"gmd:MD_Keywords": {"gmd:keyword": {"@gco:nilReason": "missing", "gco:CharacterString": None}}})
+    self.mydict["gmd:MD_Metadata"]["gmd:identificationInfo"]["gmd:MD_DataIdentification"]["gmd:descriptiveKeywords"] = blocks
 
 
   def keep_from_existing_record(self, extras):

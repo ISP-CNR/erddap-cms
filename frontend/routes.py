@@ -11,6 +11,7 @@ import pandas as pd
 import xarray as xr
 
 import standardnames
+import gcmd
 
 
 from flask_mail import Mail, Message
@@ -153,6 +154,15 @@ def files_show(dataset):
 
     return render_template('files_show.html', data=data, dataset=dataset, back_path=back_path)
 
+# standard_name options on the edit page: every name of the CF table plus its
+# aliases (old names CF still accepts), each with the canonical units
+CF_STANDARD_NAME_OPTIONS = {}
+for _name, _entry in standardnames.CF_STANDARD_NAMES.items():
+  CF_STANDARD_NAME_OPTIONS[_name] = {'canonical_units': _entry['canonical_units']}
+  for _alias in _entry['alias']:
+    CF_STANDARD_NAME_OPTIONS.setdefault(_alias, {'canonical_units': _entry['canonical_units']})
+CF_STANDARD_NAME_OPTIONS = dict(sorted(CF_STANDARD_NAME_OPTIONS.items()))
+
 @app.route(f"{URL_PATH}/xml/edit")
 @multiauth.login_required
 @multiauth.active_required
@@ -170,7 +180,21 @@ def edit(dataset):
       data['json'] = json.dumps(data['xml'])
       data['current_user'] = multiauth.current_user
 
-    return render_template('edit.html', data=data, standard_names=standardnames.CF_1_6, back_path=back_path, dashboard_url=DASHBOARD_URL)
+    # GCMD keywords suggested from the variables' standard_name attributes
+    names = []
+    for kind in ('axisVariable', 'dataVariable'):
+      variables = data['xml']['dataset'].get(kind) or []
+      if isinstance(variables, dict):
+        variables = [variables]
+      for var in variables:
+        atts = (var.get('addAttributes') or {}).get('att') or []
+        if isinstance(atts, dict):
+          atts = [atts]
+        names += [a.get('#text') for a in atts if a.get('@name') == 'standard_name']
+    gcmd_suggestions = gcmd.suggest_from_standard_names(names)
+
+
+    return render_template('edit.html', data=data, standard_names=CF_STANDARD_NAME_OPTIONS, gcmd_suggestions=gcmd_suggestions, split_gcmd_keywords=gcmd.split_gcmd, back_path=back_path, dashboard_url=DASHBOARD_URL)
 
 @app.route(f"{URL_PATH}/guide")
 @multiauth.login_required
