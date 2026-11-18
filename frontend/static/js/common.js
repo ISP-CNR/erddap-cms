@@ -46,16 +46,32 @@ $(document).ready(() => {
   // "Other keywords" field below it.
   $('.select-gcmd').each(function(index){
     const el = this;
+    // the list is alphabetical: show all of it (not just the first 50, which
+    // are all "Agriculture"), grouped by category (Atmosphere, Cryosphere...)
+    // and without the "Earth Science >" prefix every keyword shares
+    // "Earth Science > Cryosphere > Snow/Ice > Snow Depth" -> "Snow/Ice > Snow Depth"
+    // under the "Cryosphere" header
+    const shortLabel = k => k.replace(/^Earth Science\s*>\s*[^>]*>\s*/, '');
     const ts = new TomSelect(el, {
       create: false,
-      maxOptions: 50,
+      maxOptions: null,
       plugins: ['remove_button'],
       // the full path is long: match on any word of it
       searchField: ['text'],
+      optgroupField: 'group',
+      lockOptgroupOrder: true,
+      render: {
+        option: (data, escape) => `<div>${escape(shortLabel(data.text))}</div>`,
+        optgroup_header: (data, escape) => `<div class="optgroup-header fw-bold">${escape(data.label)}</div>`,
+      },
     });
     fetch(`${URL_PATH}/api/gcmd/keywords`)
       .then(response => response.json())
-      .then(list => ts.addOptions(list.map(k => ({ value: k, text: k }))))
+      .then(list => {
+        const groups = [...new Set(list.map(k => k.split('>')[1]?.trim()).filter(Boolean))].sort();
+        groups.forEach(g => ts.addOptionGroup(g, { label: g }));
+        ts.addOptions(list.map(k => ({ value: k, text: k, group: k.split('>')[1]?.trim() })));
+      })
       .catch(() => {});
     document.querySelectorAll('.gcmd-suggestion').forEach(button => {
       button.addEventListener('click', () => {

@@ -74,7 +74,7 @@
            comma-separated (ACDD) on save - see edit.js #}
         {% set kw_gcmd, kw_other = split_gcmd_keywords(field_value) %}
         <select class="select-gcmd form-control p-0 m-0" multiple
-                placeholder="Search GCMD Science Keywords..." autocomplete="off"
+                placeholder="Type to search (e.g. snow, isotopes) or scroll by category..." autocomplete="off"
                 id="{{field_id}}" name="{{field_label}}" data-join=", "
                 aria-describedby="{{field_label}}_info"
                 {% if disabled %} disabled{% endif %}>
