@@ -190,7 +190,9 @@ def load_and_authorize_datasets(f):
         for dataset in datasets:
             dataset.validated = get_dataset_validity(dataset.id)
             dataset.publish_requested = get_dataset_publish_requested(dataset.id)
-            dataset.users = [x.user for x in get_dataset_permissions(dataset.id)]
+            # skip orphan rows (user_id NULL, left by deleted users before
+            # delete_user() removed them) so they don't show as "None"
+            dataset.users = [x.user for x in get_dataset_permissions(dataset.id) if x.user is not None]
         return f(datasets, *args, **kwargs)
     return wrapper
 
@@ -285,6 +287,10 @@ def delete_user(id):
     user = User.query.filter_by(id=id).first()
     if not user:
         return False
+    # remove the user's dataset access rows too: deleting only the user makes
+    # SQLAlchemy set permissions.user_id to NULL, leaving orphan rows that the
+    # dataset list showed as a "None" user badge
+    Permission.query.filter_by(user_id=user.id).delete()
     db.session.delete(user)
     db.session.commit()
     return True
