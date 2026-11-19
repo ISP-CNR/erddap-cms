@@ -726,19 +726,22 @@ def dataset_generate_iso19139():
   iso_metadata.begin_time_period(attribute('time_coverage_start'))
   iso_metadata.end_time_period(attribute('time_coverage_end'))
 
-  # keywords: the GCMD ones in the dataset's ACDD `keywords` are linked to
-  # GeoNetwork's GCMD thesaurus. The other words in `keywords` are not
-  # exported: ERDDAP fills that attribute with generic words (data, earth,
-  # latitude...). Free text stays the variables' standard_names, as before,
-  # plus GCMD paths the thesaurus doesn't have.
+  # keywords: everything in the dataset's ACDD `keywords` is exported, as the
+  # edit page shows it. The GCMD ones are linked to GeoNetwork's GCMD
+  # thesaurus; the "Other keywords" (cleaned at creation, see
+  # gcmd.reduce_generated_keywords) go as free text, followed by the
+  # variables' standard_names and the GCMD keywords that could not be linked.
   # (same rule as the edit page: ERDDAP's lower case words like "atmosphere"
   # or "carbon" are not GCMD keywords even if a GCMD label matches them)
-  user_keywords, _ = gcmd.split_gcmd(attribute('keywords'))
+  user_keywords, other_keywords = gcmd.split_gcmd(attribute('keywords'))
   gcmd_found = gcmd.lookup_in_geonetwork(iso_metadata.geonetwork_url, user_keywords)
-  freetext = []
-  gcmd_missing = [k for k in user_keywords if k not in gcmd_found and k.startswith("Earth Science >")]
-  for k in gcmd.split_keywords(get_standard_names_from_info(info)) + gcmd_missing:
-    if k not in freetext:
+  # not linked (not in the thesaurus, or a label found in several branches):
+  # kept as free text rather than lost
+  gcmd_missing = [k for k in user_keywords if k not in gcmd_found]
+  freetext, seen = [], set()
+  for k in other_keywords + gcmd.split_keywords(get_standard_names_from_info(info)) + gcmd_missing:
+    if k.lower() not in seen:
+      seen.add(k.lower())
       freetext.append(k)
   gcmd_concepts = list(dict.fromkeys(gcmd_found[k] for k in user_keywords if k in gcmd_found))
   iso_metadata.keywords(freetext, gcmd_concepts)
