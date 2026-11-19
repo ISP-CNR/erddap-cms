@@ -533,7 +533,9 @@ def dataset_generate_iso19139():
   iso_metadata.publisher_url(attribute('publisher_url'), attribute('publisher_name'))
 
   iso_metadata.abstract(attribute('summary'))
-  iso_metadata.license(attribute('license'))
+  # the license code without the embargo note: the embargo is written as
+  # accessConstraints by set_embargo() below
+  iso_metadata.license(strip_embargo_note(attribute('license')))
   iso_metadata.distributionFormat("ERDDAP")
   iso_metadata.dataset_creation_date(dataset.created_at)
   iso_metadata.dataset_publication_date(dataset.created_at)

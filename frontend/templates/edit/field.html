@@ -29,7 +29,11 @@
         {# "[standard]" is ERDDAP's own generic placeholder when no license was ever
            actually chosen, not a real value someone picked - treat it the same as
            unset and default to CC-BY-4.0, same as a newly created dataset. #}
-        {% set effective_value = "CC-BY-4.0" if field_value in ["[standard]", "", None] else field_value %}
+        {# a private dataset has the embargo note appended to its license (edit.js
+           save() adds it back): pick the license without it #}
+        {% set embargo_note = " | Data access restricted (embargo) - contact the point of contact to request access." %}
+        {% set license_value = field_value[:-(embargo_note|length)] if field_value and field_value.endswith(embargo_note) else field_value %}
+        {% set effective_value = "CC-BY-4.0" if license_value in ["[standard]", "", None] else license_value %}
         {% set is_known = effective_value in license_codes %}
         <select class="form-select"
                 onchange="
@@ -48,13 +52,18 @@
           <option value="CC-BY-NC-SA-4.0" {% if effective_value == "CC-BY-NC-SA-4.0" %}selected{% endif %}>CC-BY-NC-SA-4.0 - Attribution, non-commercial, share-alike</option>
           <option value="__custom__" {% if not is_known %}selected{% endif %}>Other / custom value...</option>
         </select>
-        <div id="{{field_id}}_custom_group" class="w-100 mt-1 {% if is_known %}d-none{% endif %}">
+        {# order-last: the free-text field goes on its own line under the select,
+           after the info button, instead of pushing the button to a new line #}
+        <div id="{{field_id}}_custom_group" class="w-100 mt-1 order-last {% if is_known %}d-none{% endif %}">
           <input type="text" class="form-control" id="{{field_id}}" name="{{field_label}}"
                   value="{{effective_value}}" aria-describedby="{{field_label}}_info"
                   autocomplete="off" placeholder="Custom license text"
                   {% if required %} required{% endif %}
                   {% if disabled %} disabled{% endif %}>
         </div>
+        {# what is actually saved when the dataset is private: the license plus
+           the embargo note (filled by edit.js, hidden for public datasets) #}
+        <div id="license_saved_preview" class="w-100 mt-1 order-last small text-muted d-none"></div>
     {% elif "institution" in field_label|lower %}
         <select class="select-institute form-control p-0 m-0" 
             placeholder="Select an institute..." autocomplete="off" 

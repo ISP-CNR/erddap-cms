@@ -1359,6 +1359,16 @@ def get_dataset_info_from_ERDDAP(datasetID):
   return pd.read_csv(url)
 
 
+def decode_erddap_escapes(value):
+  """ERDDAP's .csv responses write non-ASCII characters as \\uXXXX escapes
+  ("Ny-\\u00c5lesund", and surrogate pairs such as "\\ud835\\udf07" for a
+  mathematical mu): turn them back into the characters."""
+  if not isinstance(value, str) or '\\u' not in value:
+    return value
+  value = re.sub(r'\\u([0-9a-fA-F]{4})', lambda m: chr(int(m.group(1), 16)), value)
+  return value.encode('utf-16', 'surrogatepass').decode('utf-16')
+
+
 def get_attribute_from_info(info, attribute):
   row = info.loc[info['Attribute Name'] == attribute ]
 
@@ -1368,7 +1378,19 @@ def get_attribute_from_info(info, attribute):
   except:
       value = None
 
-  return value
+  return decode_erddap_escapes(value)
+
+
+# appended to the license by the edit page when a dataset is private (see
+# edit.js save()); a note for people reading the metadata, not part of the
+# license code itself
+LICENSE_EMBARGO_NOTE = " | Data access restricted (embargo) - contact the point of contact to request access."
+
+
+def strip_embargo_note(license):
+  if isinstance(license, str) and license.endswith(LICENSE_EMBARGO_NOTE):
+    return license[:-len(LICENSE_EMBARGO_NOTE)]
+  return license
 
 
 def get_standard_names_from_info(info):

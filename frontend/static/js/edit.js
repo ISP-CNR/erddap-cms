@@ -329,16 +329,18 @@ function generateXMLfromForm() {
   // accessibleTo mechanism. Strip it first so toggling private on/off
   // repeatedly doesn't pile up duplicate notes.
   const LICENSE_EMBARGO_NOTE = " | Data access restricted (embargo) - contact the point of contact to request access.";
+  // The note goes only into the XML: the license field itself keeps the bare
+  // license (edit/field.html strips the note when the page opens), otherwise
+  // it would show up in the free-text license box.
   const licenseInput = document.getElementById('global_license');
+  let licenseForXML = null;
   if (licenseInput) {
     let license = licenseInput.value;
     if (license.endsWith(LICENSE_EMBARGO_NOTE)) {
       license = license.slice(0, -LICENSE_EMBARGO_NOTE.length);
+      licenseInput.value = license;
     }
-    if (privateSwitch && privateSwitch.checked) {
-      license += LICENSE_EMBARGO_NOTE;
-    }
-    licenseInput.value = license;
+    licenseForXML = (privateSwitch && privateSwitch.checked) ? license + LICENSE_EMBARGO_NOTE : license;
   }
 
   const dataVariables = groupElementsByCommonAttribute(dataVarInputs, 'data-varnum');
@@ -360,7 +362,7 @@ function generateXMLfromForm() {
         ? Array.from(el.selectedOptions)
             .map(option => option.value)
             .join(";")
-        : el.value;
+        : (el === licenseInput ? licenseForXML : el.value);
   
       const globalAttr = {
         "att": {
@@ -423,6 +425,35 @@ function resetIfInvalid(el,rowID){
     delete_field(unitsFieldId);
   }
 }
+
+// Private datasets: show under the license what is actually saved (the
+// license plus the embargo note, see generateXMLfromForm), without putting
+// the note in the license field itself.
+const EMBARGO_NOTE_PREVIEW = " | Data access restricted (embargo) - contact the point of contact to request access.";
+
+function updateLicensePreview() {
+  const preview = document.getElementById('license_saved_preview');
+  const licenseInput = document.getElementById('global_license');
+  const privateSwitch = document.getElementById('privateDatasetSwitch');
+  if (!preview || !licenseInput) return;
+  if (!(privateSwitch && privateSwitch.checked)) {
+    preview.classList.add('d-none');
+    return;
+  }
+  let license = licenseInput.value;
+  if (license.endsWith(EMBARGO_NOTE_PREVIEW)) license = license.slice(0, -EMBARGO_NOTE_PREVIEW.length);
+  preview.textContent = '\u{1F512} Saved as: ' + license + EMBARGO_NOTE_PREVIEW;
+  preview.classList.remove('d-none');
+}
+
+document.addEventListener("DOMContentLoaded", function() {
+  updateLicensePreview();
+  document.getElementById('privateDatasetSwitch')?.addEventListener('change', updateLicensePreview);
+  const licenseInput = document.getElementById('global_license');
+  licenseInput?.addEventListener('input', updateLicensePreview);
+  // the select's inline onchange copies the chosen code into the input first
+  licenseInput?.closest('.input-group')?.querySelector('select')?.addEventListener('change', updateLicensePreview);
+});
 
 document.addEventListener("DOMContentLoaded", function() {
   original_xml = generateXMLfromForm();
