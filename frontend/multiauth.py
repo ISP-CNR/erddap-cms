@@ -128,6 +128,7 @@ def identity_handler(identity_info):
     if not identity:
         identity = Identity(provider=identity_info.provider.name, identifier=identity_info.identifier)
         db.session.add(identity)
+    new_user = None
     if not identity.user:
         user_data = identity_info.data.to_dict()        
         if identity_info.provider.name == "cnr":
@@ -143,9 +144,24 @@ def identity_handler(identity_info):
         user = User(**user_data)
         db.session.add(user)
         user.identities.append(identity)
+        new_user = user
     session['identifier'] = identity_info.identifier
     session['provider'] = identity_info.provider.name
     db.session.commit()
+
+    # notify admin only when the user is created (first login), never on later logins
+    if new_user is not None:
+        try:
+            subject = f'[{ERDDAP_BASE_URL}] Hello from ERDDAP CMS!'
+            sender = os.environ['ERDDAP_emailSender']
+            recipients = [os.environ['ERDDAP_emailEverythingTo']]
+            message = (f"Hey admin, user id {new_user.id} ({new_user.name}, "
+                       f"{new_user.email or 'email not set'}) just registered "
+                       f"via {identity_info.provider.name} ({identity_info.identifier})!")
+            send_mail(app.mailer, subject, message, sender, recipients)
+        except Exception as e:
+            # a mail failure must not block the login
+            app.logger.warning(f"New user notification mail failed: {e}")
 
 # handle logout
 @app.route(f"{URL_PATH}/logout")
