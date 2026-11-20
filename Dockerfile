@@ -6,7 +6,11 @@ LABEL organization="ISP-CNR" \
 
 RUN apt update
 RUN apt install -y python3 python3-pip pkg-config libhdf5-dev gunicorn python3-gunicorn curl
-RUN pip3 install --break-system-packages flask xmltodict debugpy flask_wtf Flask-Multipass requests authlib plotly numpy pkgconfig netcdf4 h5netcdf xarray pandas chardet flask_sqlalchemy passlib psycopg2-binary flask-simple-captcha erddapy Flask-Mail
+RUN pip3 install --break-system-packages flask xmltodict debugpy flask_wtf Flask-Multipass requests authlib plotly numpy pkgconfig netcdf4 h5netcdf xarray pandas chardet flask_sqlalchemy "SQLAlchemy<2.1" passlib psycopg2-binary flask-simple-captcha erddapy Flask-Mail
+# SQLAlchemy 2.1 maps postgresql:// to psycopg (v3) instead of psycopg2, and the
+# CMS failed to start with "No module named 'psycopg'" (8.0.4). Fail the build
+# if the Postgres driver used by SQLALCHEMY_DATABASE_URI cannot be loaded.
+RUN python3 -c "import sqlalchemy; sqlalchemy.create_engine('postgresql://u:p@localhost/db')"
 
 # the base image's setenv.sh prints every ERDDAP_* variable at startup
 # ("ERDDAP configured with:"), so ERDDAP_emailPassword and ERDDAP_flagKeyKey
