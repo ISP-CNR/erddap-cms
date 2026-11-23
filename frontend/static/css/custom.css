@@ -126,13 +126,11 @@ label[for=dt-length-0]
 }
 .dataset-cell .dataset-metadata-link {
   font-size: .8rem;
+  font-weight: 500;
   margin-top: .1rem;
 }
 .dataset-cell .dataset-metadata-link a {
   color: #1f4e79;   /* same navy as the title */
-  text-decoration: none;
-}
-.dataset-cell .dataset-metadata-link a:hover {
   text-decoration: underline;
 }
 .dataset-cell .dataset-metadata-link i {
