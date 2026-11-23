@@ -1,9 +1,11 @@
 """GCMD Science Keywords support.
 
-The keyword list and the CF standard_name -> GCMD table come from the ERDDAP
-installed in the same container, so the CMS offers exactly the keywords ERDDAP
-knows. The ISO export then links each keyword to the GCMD thesaurus that the
-GeoNetwork instance already has (external.theme.gcmd-sciencekeywords).
+The keyword list offered on the edit page is the GCMD thesaurus of the
+GeoNetwork the datasets are published to (external.theme.gcmd-sciencekeywords),
+so a keyword picked in the CMS is exactly the concept the ISO export links to.
+ERDDAP ships an older GCMD version: its list is only the fallback when
+GeoNetwork cannot be reached, and its CF standard_name -> GCMD table (used for
+suggestions and by GenerateDatasetsXml) is converted to GeoNetwork's paths.
 """
 import os
 import re
@@ -24,7 +26,7 @@ GN_THESAURUS_KEY = "external.theme.gcmd-sciencekeywords"
 
 
 @lru_cache(maxsize=1)
-def gcmd_keywords():
+def erddap_gcmd_keywords():
   """All GCMD Science Keywords as ERDDAP writes them ("Earth Science > ... > Leaf").
 
   The few keywords that contain a comma are left out: the ACDD `keywords`
@@ -64,12 +66,17 @@ def _cf_to_gcmd():
 
 
 def suggest_from_standard_names(standard_names):
-  """GCMD keywords suggested for a list of CF standard_names, without duplicates."""
+  """GCMD keywords suggested for a list of CF standard_names, without duplicates.
+
+  The table is ERDDAP's (older GCMD version): each keyword is written as
+  GeoNetwork's path, and dropped if GeoNetwork has no single concept for it.
+  """
   table = _cf_to_gcmd()
   suggestions = []
   for name in standard_names:
     for keyword in table.get((name or "").strip(), []):
-      if keyword not in suggestions:
+      keyword = to_geonetwork_path(keyword)
+      if keyword and keyword not in suggestions:
         suggestions.append(keyword)
   return suggestions
 
@@ -131,10 +138,9 @@ def parse_thesaurus(rdf_bytes):
     concept = (label[k], uri[k])
     by_leaf.setdefault(label[k].upper(), []).append(concept)
     for p in paths(k):
-      p = _norm_path(" > ".join(p))
-      i = p.find("EARTH SCIENCE")
-      if i >= 0:
-        by_path[p[i:]] = concept
+      levels = [level.strip().upper() for level in p]
+      if "EARTH SCIENCE" in levels:
+        by_path[" > ".join(levels[levels.index("EARTH SCIENCE"):])] = concept
   return by_path, by_leaf
 
 
@@ -150,8 +156,11 @@ def _thesaurus(geonetwork_url):
     index = parse_thesaurus(response.content)
   except Exception as e:
     logger.warning("Cannot load the GCMD thesaurus from %s: %s", url, e)
-    # keep using an older copy rather than nothing; don't cache the failure
-    return cached[1] if cached else ({}, {})
+    # keep using an older copy rather than nothing, and don't try again for
+    # 5 minutes: is_gcmd() needs the thesaurus for every keyword of a page
+    index = cached[1] if cached else ({}, {})
+    _thesaurus_cache[geonetwork_url] = (time.time() - _THESAURUS_TTL + 300, index)
+    return index
   _thesaurus_cache[geonetwork_url] = (time.time(), index)
   return index
 
@@ -189,22 +198,99 @@ def lookup_in_geonetwork(geonetwork_url, keywords):
   return match_concepts(keywords, *_thesaurus(geonetwork_url))
 
 
-@lru_cache(maxsize=1)
+def _geonetwork_index():
+  url = os.environ.get("GEONETWORK_URL")
+  return _thesaurus(url) if url else ({}, {})
+
+
+def _title_case(level, known):
+  """GeoNetwork's labels are upper case: write them as ERDDAP does
+  ("SALINITY/DENSITY" -> "Salinity/Density"), reusing ERDDAP's spelling when
+  it has the same level ("pH", "Sea Surface Temperature")."""
+  if level in known:
+    return known[level]
+  return re.sub(r"[A-Za-z]+", lambda m: m.group(0).capitalize(), level.lower())
+
+
+_paths_cache = {}
+
+
+def _geonetwork_paths(by_path, by_leaf):
+  """({uri: path}, sorted paths) of GeoNetwork's thesaurus, written like
+  ERDDAP's keywords ("Earth Science > Oceans > Salinity/Density > Salinity").
+
+  Concepts whose path cannot be rebuilt (GeoNetwork's copy lacks some parent
+  concepts, e.g. the parent of HUMIDITY) get ERDDAP's path when ERDDAP has a
+  single keyword with that label. Paths shorter than Earth Science > Topic >
+  Term, and those with a comma (`keywords` is comma-separated), are left out.
+  """
+  if _paths_cache.get("index") is by_path:
+    return _paths_cache["result"]
+  erddap = erddap_gcmd_keywords()
+  known = {}
+  for path in erddap:
+    for level in path.split(">"):
+      known.setdefault(level.strip().upper(), level.strip())
+  by_uri = {}
+  for path, (label, uri) in by_path.items():
+    levels = path.split(" > ")
+    if len(levels) >= 3 and "," not in path:
+      by_uri.setdefault(uri, " > ".join(_title_case(l, known) for l in levels))
+  erddap_by_leaf = {}
+  for path in erddap:
+    erddap_by_leaf.setdefault(gcmd_leaf(path).upper(), []).append(path)
+  for leaf, concepts in by_leaf.items():
+    for label, uri in concepts:
+      if uri not in by_uri and len(concepts) == 1 and len(erddap_by_leaf.get(leaf, [])) == 1:
+        by_uri[uri] = erddap_by_leaf[leaf][0]
+  result = (by_uri, sorted(set(by_uri.values())))
+  _paths_cache.update(index=by_path, result=result)
+  return result
+
+
+def gcmd_keywords():
+  """The GCMD keywords offered on the edit page: GeoNetwork's thesaurus,
+  or ERDDAP's list if GeoNetwork cannot be reached."""
+  by_path, by_leaf = _geonetwork_index()
+  if not by_path:
+    return erddap_gcmd_keywords()
+  return _geonetwork_paths(by_path, by_leaf)[1]
+
+
+def to_geonetwork_path(keyword, index=None):
+  """The GeoNetwork path of a GCMD keyword written another way (ERDDAP's older
+  path, a bare label), found as for the ISO export (see match_concepts).
+  Returns None if GeoNetwork has no single concept for it, or the keyword
+  unchanged if GeoNetwork cannot be reached."""
+  by_path, by_leaf = index or _geonetwork_index()
+  if not by_path:
+    return keyword
+  concept = match_concepts([keyword], by_path, by_leaf).get(keyword)
+  return _geonetwork_paths(by_path, by_leaf)[0].get(concept[1]) if concept else None
+
+
 def _gcmd_terms():
   """Every GCMD path and every level label of it (upper case), to recognise a
   keyword written either as a full path or as a bare thesaurus label such as
-  "AIR TEMPERATURE" or "OCEANS"."""
-  terms = set()
-  for path in gcmd_keywords():
-    terms.add(path.upper())
-    terms.update(level.strip().upper() for level in path.split(">")[1:])
-  return terms
+  "AIR TEMPERATURE" or "OCEANS". Both GeoNetwork's paths and ERDDAP's older
+  ones count, so datasets written with either are recognised."""
+  by_path, by_leaf = _geonetwork_index()
+  if _terms_cache.get("index") is not by_path or "terms" not in _terms_cache:
+    terms = set()
+    for path in erddap_gcmd_keywords() + (_geonetwork_paths(by_path, by_leaf)[1] if by_path else []):
+      terms.add(_norm_path(path))
+      terms.update(level.strip().upper() for level in path.split(">")[1:])
+    _terms_cache.update(index=by_path, terms=terms)
+  return _terms_cache["terms"]
+
+
+_terms_cache = {}
 
 
 def is_gcmd(keyword):
   keyword = keyword.strip()
   if ">" in keyword:
-    return keyword.upper() in _gcmd_terms()
+    return _norm_path(keyword) in _gcmd_terms()
   # a bare label counts only if written as GCMD writes it ("AIR TEMPERATURE",
   # "Air Temperature"): ERDDAP's automatic keywords are lower case words
   # ("atmosphere", "temperature") that would otherwise match a GCMD level
@@ -295,6 +381,9 @@ def reduce_generated_keywords(dataset_dict):
       keep = False
     else:
       keep = all(w in title for w in words) or not all(w in generated for w in words)
+    if keep and ">" in k and is_gcmd(k):
+      # ERDDAP writes its own (older) GCMD paths: use GeoNetwork's
+      k = to_geonetwork_path(k) or k
     if keep and k not in kept:
       kept.append(k)
   # a single word already inside a kept compound keyword is a duplicate

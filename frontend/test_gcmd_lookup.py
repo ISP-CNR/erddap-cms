@@ -48,3 +48,61 @@ def test_ambiguous_or_unknown_keywords_are_not_linked():
     "Earth Science > Atmosphere > Atmospheric Temperature > Surface Air Temperature",
   ]
   assert gcmd.match_concepts(keywords, *index()) == {}
+
+
+# --- the picker list comes from GeoNetwork's thesaurus ---------------------
+
+ORPHAN_RDF = RDF.replace(b"</rdf:RDF>", f"""
+  <skos:Concept rdf:about="hum" xml:base="{BASE}"><skos:prefLabel xml:lang="en">HUMIDITY</skos:prefLabel><skos:broader rdf:resource="missing-parent"/></skos:Concept>
+</rdf:RDF>""".encode())
+
+ERDDAP_LIST = [
+  "Earth Science > Atmosphere > Atmospheric Temperature > Air Temperature",
+  "Earth Science > Atmosphere > Atmospheric Water Vapor > Humidity",
+  "Earth Science > Oceans > Salinity/Density > Salinity",
+]
+
+
+def with_geonetwork(monkeypatch, rdf=ORPHAN_RDF):
+  idx = gcmd.parse_thesaurus(rdf)
+  monkeypatch.setattr(gcmd, "_geonetwork_index", lambda: idx)
+  monkeypatch.setattr(gcmd, "erddap_gcmd_keywords", lambda: ERDDAP_LIST)
+  gcmd._paths_cache.clear()
+  gcmd._terms_cache.clear()
+  return idx
+
+
+def test_picker_lists_geonetwork_paths_written_like_erddap(monkeypatch):
+  with_geonetwork(monkeypatch)
+  keywords = gcmd.gcmd_keywords()
+  assert "Earth Science > Atmosphere > Atmospheric Temperature > Surface Temperature > Air Temperature" in keywords
+  assert "Earth Science > Oceans > Sea Ice > Salinity" in keywords
+  # ERDDAP's older path is not offered any more
+  assert "Earth Science > Atmosphere > Atmospheric Temperature > Air Temperature" not in keywords
+
+
+def test_concept_without_parent_gets_erddap_path(monkeypatch):
+  with_geonetwork(monkeypatch)
+  assert "Earth Science > Atmosphere > Atmospheric Water Vapor > Humidity" in gcmd.gcmd_keywords()
+
+
+def test_erddap_path_converted_to_geonetwork_path(monkeypatch):
+  with_geonetwork(monkeypatch)
+  assert gcmd.to_geonetwork_path("Earth Science > Atmosphere > Atmospheric Temperature > Air Temperature") == \
+    "Earth Science > Atmosphere > Atmospheric Temperature > Surface Temperature > Air Temperature"
+  assert gcmd.to_geonetwork_path("SALINITY") is None  # two branches
+
+
+def test_old_and_new_paths_are_both_gcmd(monkeypatch):
+  with_geonetwork(monkeypatch)
+  assert gcmd.is_gcmd("Earth Science > Atmosphere > Atmospheric Temperature > Air Temperature")
+  assert gcmd.is_gcmd("Earth Science > Atmosphere > Atmospheric Temperature > Surface Temperature > Air Temperature")
+  assert not gcmd.is_gcmd("temperature")
+
+
+def test_without_geonetwork_the_erddap_list_is_used(monkeypatch):
+  monkeypatch.setattr(gcmd, "_geonetwork_index", lambda: ({}, {}))
+  monkeypatch.setattr(gcmd, "erddap_gcmd_keywords", lambda: ERDDAP_LIST)
+  gcmd._terms_cache.clear()
+  assert gcmd.gcmd_keywords() == ERDDAP_LIST
+  assert gcmd.to_geonetwork_path(ERDDAP_LIST[0]) == ERDDAP_LIST[0]
