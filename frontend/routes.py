@@ -3,6 +3,7 @@ from flask import render_template, request, url_for, redirect, session, abort, f
 from utils import *
 from main import app, SIMPLE_CAPTCHA
 import multiauth
+import iso_uuid
 #import plotly.graph_objects as go
 #from plotly.subplots import make_subplots
 import plotly.io 
@@ -28,6 +29,26 @@ def index(datasets):
   for dataset in datasets:
     dataset.status_label, dataset.status_class = dataset_status(dataset)
     status_counts[dataset.status_label] = status_counts.get(dataset.status_label, 0) + 1
+
+  # link to the dataset's GeoNetwork record under its title, only when the
+  # record is really in the catalogue (one search for the whole list; if
+  # GeoNetwork can't be asked, the known links are shown unchecked)
+  geonetwork_url = os.environ.get('GEONETWORK_URL', '')
+  def record_uuid_of(dataset):
+    stored = multiauth.get_dataset_iso_uuid(dataset.id)
+    if stored:
+      return stored
+    try:   # not linked yet: an admin may have set metadata_link by hand
+      link = dataset._get_global_attribute('metadata_link')
+    except (KeyError, TypeError):
+      link = ""
+    return iso_uuid.uuid_from_metadata_link(link, geonetwork_url)
+  record_uuids = {d.id: record_uuid_of(d) for d in datasets} if geonetwork_url else {}
+  existing = iso_uuid.existing_records(geonetwork_url, list(record_uuids.values())) if geonetwork_url else set()
+  for dataset in datasets:
+    record_uuid = record_uuids.get(dataset.id)
+    dataset.metadata_url = (iso_uuid.record_page_url(geonetwork_url, record_uuid)
+                            if record_uuid and (existing is None or record_uuid in existing) else None)
 
   data = { "datasets" : datasets,
             "status_counts" : status_counts,

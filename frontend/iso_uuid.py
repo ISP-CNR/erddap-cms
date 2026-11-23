@@ -489,3 +489,27 @@ def find_title_candidates(geonetwork_url, title, erddap_base_url=None, dataset_i
                 continue
         result.append((source["uuid"], record_title))
     return result[:size]
+
+
+def existing_records(geonetwork_url, uuids, timeout=10):
+    """The UUIDs in `uuids` that GeoNetwork has as public records, in one
+    search (for the dataset list). None if GeoNetwork can't be asked: the
+    caller then shows the links unchecked."""
+    uuids = [u for u in dict.fromkeys(uuids) if u]
+    if not uuids:
+        return set()
+    query = {"size": len(uuids), "_source": ["uuid"],
+             "query": {"terms": {"uuid": uuids}}}
+    try:
+        response = requests.post(
+            f"{geonetwork_url.rstrip('/')}/srv/api/search/records/_search",
+            json=query, headers={"Accept": "application/json"}, timeout=timeout)
+        response.raise_for_status()
+        return {h["_source"]["uuid"] for h in response.json()["hits"]["hits"]}
+    except (requests.RequestException, ValueError, KeyError):
+        return None
+
+
+def record_page_url(geonetwork_url, record_uuid):
+    """The GeoNetwork page of a record, for people (not the API URL)."""
+    return f"{geonetwork_url.rstrip('/')}/srv/eng/catalog.search#/metadata/{record_uuid}"

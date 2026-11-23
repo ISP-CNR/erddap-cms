@@ -807,3 +807,20 @@ def test_creator_is_principal_investigator_and_first_author():
             p["gmd:CI_ResponsibleParty"]["gmd:role"]["gmd:CI_RoleCode"]["@codeListValue"]) for p in pocs]
     assert got == [("Joan Doe", "principalInvestigator"),
                    ("Joan Doe", "author"), ("Jake Doe", "author")]
+
+
+def test_existing_records_one_search():
+    hits = [{"_source": {"uuid": REC}}]
+    with fake_gn(hits) as post:
+        assert iso_uuid.existing_records(GN, [REC, OTHER, REC, None]) == {REC}
+    assert post.call_count == 1
+    assert iso_uuid.existing_records(GN, []) == set()
+
+
+def test_existing_records_gn_down():
+    with patch("iso_uuid.requests.post", side_effect=requests.ConnectionError("down")):
+        assert iso_uuid.existing_records(GN, [REC]) is None
+
+
+def test_record_page_url():
+    assert iso_uuid.record_page_url(GN + "/", REC) == f"{GN}/srv/eng/catalog.search#/metadata/{REC}"

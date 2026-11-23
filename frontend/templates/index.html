@@ -235,6 +235,11 @@
             <div class="dataset-title">
               {% if dataset.active %}<a href="{{dataset.info_link if dataset.accessible_to else dataset.link}}">{% endif %}{{dataset.title|default("Undefined", true)}}{% if dataset.active %}</a>{% endif %}
             </div>
+            {% if dataset.metadata_url %}
+            <div class="dataset-metadata-link">
+              <a href="{{ dataset.metadata_url }}" target="_blank" rel="noopener" data-bs-toggle="tooltip" data-bs-title="This dataset's record in the GeoNetwork catalogue"><i class="bi bi-journal-text"></i>Metadata record</a>
+            </div>
+            {% endif %}
             {# users and the private label on a line of their own, so they sit in
                the same place on every row whatever the title length #}
             <div class="dataset-meta">

@@ -124,6 +124,20 @@ label[for=dt-length-0]
 .dataset-cell .dataset-title a:hover {
   text-decoration: underline;
 }
+.dataset-cell .dataset-metadata-link {
+  font-size: .8rem;
+  margin-top: .1rem;
+}
+.dataset-cell .dataset-metadata-link a {
+  color: #1f4e79;   /* same navy as the title */
+  text-decoration: none;
+}
+.dataset-cell .dataset-metadata-link a:hover {
+  text-decoration: underline;
+}
+.dataset-cell .dataset-metadata-link i {
+  margin-right: .25rem;
+}
 .dataset-cell .dataset-meta {
   display: flex;
   flex-wrap: wrap;
