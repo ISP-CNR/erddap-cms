@@ -326,7 +326,7 @@ class TestKeepFromExistingRecord:
         with fake_record():
             extras = iso_uuid.gn_record_extras(GN, REC)
         m = iso_module.ISO19139(REC)
-        m.keywords_freetext("sea_water_temperature")
+        m.keywords(["sea_water_temperature"], [])
         m.keep_from_existing_record(extras)
         return m.mydict["gmd:MD_Metadata"]
 
@@ -512,7 +512,7 @@ class TestMergeWithCuratedRecord:
         m.dataset_publication_date("2024-01-02")
         m.license("CC-BY-4.0")
         m.lineage("history from ERDDAP")
-        m.keywords_freetext("air_temperature, wind_speed")
+        m.keywords(["air_temperature", "wind_speed"], [])
         m.keep_from_existing_record(extras)
         text = xmltodict.unparse(m.mydict)   # must still serialize
         return xmltodict.parse(text)["gmd:MD_Metadata"]

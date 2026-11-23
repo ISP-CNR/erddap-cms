@@ -5,6 +5,8 @@ from main import app
 import multiauth
 from Dataset import Dataset, FORCE_LIST
 from ISO19139 import ISO19139
+import iso_uuid
+import urllib.parse
 import gcmd
 import units_check
 import base64
@@ -121,6 +123,40 @@ def save(dataset):
     filecontent, removed_standard_names = clean_standard_names(filecontent, previous_content)
     if removed_standard_names:
         logger.info("dataset %s: removed standard_name not in the CF table: %s", dataset.id, removed_standard_names)
+
+    # metadata_link (the GeoNetwork record URL) is written by the ISO export
+    # from datasets.iso_uuid: only admins can change it (see
+    # iso_uuid.metadata_link_on_save())
+    save_warning = None
+    if new_dataset is not None:
+        try:
+            previous_link = dataset._get_global_attribute('metadata_link')
+        except (KeyError, TypeError):
+            previous_link = ""
+        geonetwork_url = os.environ.get('GEONETWORK_URL', '')
+        link, new_uuid, save_warning = iso_uuid.metadata_link_on_save(
+            multiauth.current_user.is_admin(), _global_attribute('metadata_link'), previous_link,
+            multiauth.get_dataset_iso_uuid(dataset.id), geonetwork_url)
+        if link is not iso_uuid.UNCHANGED:
+            try:
+                filecontent = (iso_uuid.set_metadata_link(filecontent, link) if link
+                               else iso_uuid.remove_metadata_link(filecontent))
+            except ValueError:
+                pass   # no global <addAttributes>: nothing to protect
+        if new_uuid is not iso_uuid.UNCHANGED:
+            multiauth.set_dataset_iso_uuid(dataset.id, new_uuid)
+            app.logger.info("ISO record UUID for %s set by %s: %s", dataset.id,
+                            multiauth.current_user, new_uuid)
+            if new_uuid:
+                try:
+                    record = iso_uuid.gn_record_extras(geonetwork_url, new_uuid)
+                    if not record["exists"]:
+                        save_warning = (f"GeoNetwork has no record {new_uuid}: the next ISO export "
+                                        "will create it with this identifier. Check the link if you "
+                                        "meant an existing record.")
+                except iso_uuid.GeoNetworkUnavailable:
+                    save_warning = (f"GeoNetwork could not be reached to check record {new_uuid}; "
+                                    "the link was saved anyway.")
 
     # Append two new lines after the filecontent if not already present
     if (filecontent[-1] != '\n'):
@@ -745,6 +781,7 @@ def dataset_generate_iso19139():
       freetext.append(k)
   gcmd_concepts = list(dict.fromkeys(gcmd_found[k] for k in user_keywords if k in gcmd_found))
   iso_metadata.keywords(freetext, gcmd_concepts)
+  iso_metadata.keep_from_existing_record(gn_extras)
   
   iso_metadata.generateXML(dataset.id)
 
