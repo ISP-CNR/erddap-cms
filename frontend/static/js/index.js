@@ -409,13 +409,11 @@ function validateURL(input){
   setValidity(input, isInputValid);
 }
 
-function downloadISOMetadata(button){
+function downloadISOMetadata(button, confirmNewRecord = false){
 
 let datasetFilename = button.getAttribute('data-bs-dataset-filename');
 
-const data = {"datasetFilename": datasetFilename};
-
-console.log(datasetFilename);
+const data = {"datasetFilename": datasetFilename, "confirmNewRecord": confirmNewRecord};
 
 fetch(`${URL_PATH}/api/dataset/iso19139`, {
   method: 'POST',
@@ -429,20 +427,33 @@ fetch(`${URL_PATH}/api/dataset/iso19139`, {
   // save that as the metadata file, tell the user instead
   if (!response.ok) {
     let message = `The server answered with status ${response.status}.`;
+    let body = null;
     try {
-      const data = await response.json();
-      if (data && data.error) {
-        message = data.error;
-      }
+      body = await response.json();
     } catch (e) {
       // not JSON (e.g. a 500 HTML page): keep the generic message
     }
+    // the dataset is only in GeoNetwork records shared with other datasets:
+    // exporting creates its own record, ask first
+    if (body && body.confirm) {
+      if (window.confirm(body.confirm)) {
+        downloadISOMetadata(button, true);
+      }
+      return null;
+    }
+    if (body && body.error) {
+      message = body.error;
+    }
     throw new Error(message);
   }
-  return response.blob();
+  const notice = response.headers.get('X-ISO-Notice');
+  return response.blob().then(blob => ({ blob, notice }));
 })
-.then(blob => {
-  var url = window.URL.createObjectURL(blob);
+.then(result => {
+  if (!result) {
+    return;
+  }
+  var url = window.URL.createObjectURL(result.blob);
   var link = document.createElement('a');
   document.body.appendChild(link);
   link.style = "display: none";
@@ -453,6 +464,10 @@ fetch(`${URL_PATH}/api/dataset/iso19139`, {
   setTimeout(() => {
   window.URL.revokeObjectURL(url);
   link.remove(); } , 100);
+
+  if (result.notice) {
+    showMessageModal("ISO metadata exported", decodeURIComponent(result.notice));
+  }
 })
 .catch(error => {
   console.error('Error:', error);

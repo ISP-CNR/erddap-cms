@@ -64,6 +64,12 @@ class Dataset(db.Model):
     # time the same user clicks "Request publish". Reset to False once the
     # dataset is actually enabled (see api.py's save()).
     publish_requested = db.Column(db.Boolean, db.ColumnDefault(False))
+    # UUID of this dataset's GeoNetwork record, set at the first ISO export:
+    # every export reuses it, so re-importing into GeoNetwork updates the same
+    # record (and keeps its DOI, whose suffix is this UUID). The dataset XML
+    # carries a public copy as the global attribute metadata_link, which the
+    # CMS rewrites from here (see api.py's save() and dataset_generate_iso19139())
+    iso_uuid = db.Column(db.String)
 
 class ErddapUser(db.Model):
     # A login account for ERDDAP itself (ERDDAP's "custom" authentication,
@@ -278,6 +284,18 @@ def set_dataset_publish_requested(dataset_id, requested):
     dataset.publish_requested = requested
     db.session.commit()
 
+def get_dataset_iso_uuid(dataset_id):
+    dataset = Dataset.query.filter_by(id=dataset_id).first()
+    return dataset.iso_uuid if dataset and dataset.iso_uuid else None
+
+def set_dataset_iso_uuid(dataset_id, iso_uuid):
+    dataset = Dataset.query.filter_by(id=dataset_id).first()
+    if not dataset:
+        dataset = Dataset(id=dataset_id)
+        db.session.add(dataset)
+    dataset.iso_uuid = iso_uuid or None
+    db.session.commit()
+
 def add_user(name, email, password, affiliation, captcha_result):
     if email == "":
         return "Empty email", None
@@ -405,6 +423,9 @@ with app.app_context():
     # ones - add columns introduced after the table already existed here.
     db.session.execute(db.text(
         'ALTER TABLE datasets ADD COLUMN IF NOT EXISTS publish_requested BOOLEAN DEFAULT FALSE'
+    ))
+    db.session.execute(db.text(
+        'ALTER TABLE datasets ADD COLUMN IF NOT EXISTS iso_uuid VARCHAR'
     ))
     db.session.commit()
     # Guard on the actual login identifier, not the User's display name - a

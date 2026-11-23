@@ -1,0 +1,636 @@
+"""
+Tests for the stable ISO 19139 record UUID (iso_uuid.py): reuse of the stored
+UUID, adoption of an existing GeoNetwork record, the link check and the
+manual-entry normalization. GeoNetwork is faked with a patched requests.post.
+"""
+from unittest.mock import patch, MagicMock
+
+import pytest
+import requests
+import xmltodict
+
+import iso_uuid
+
+ERDDAP = "https://data.iadc.cnr.it"
+GN = "https://metadata.iadc.cnr.it/geonetwork"
+DS = "b041b7f8-f46e-4327-bad5-5342ec5743d0"
+REC = "c3d19249-3ba3-491b-acc8-1b7f55a15d5a"
+
+
+def gn_hit(record_uuid, *urls, title=None):
+    source = {"uuid": record_uuid, "link": [{"urlObject": {"default": u}} for u in urls]}
+    if title:
+        source["resourceTitleObject"] = {"default": title}
+    return {"_source": source}
+
+
+def fake_gn(hits):
+    response = MagicMock()
+    response.raise_for_status.return_value = None
+    response.json.return_value = {"hits": {"hits": hits}}
+    return patch("iso_uuid.requests.post", return_value=response)
+
+
+class TestLinksToDataset:
+    @pytest.mark.parametrize("url", [
+        f"{ERDDAP}/erddap/tabledap/{DS}",
+        f"{ERDDAP}/erddap/tabledap/{DS}.html",
+        f"{ERDDAP}/erddap/tabledap/{DS}.nc",
+        f"{ERDDAP}/erddap/griddap/{DS}.csv?time",
+        f"{ERDDAP}/erddap/info/{DS}/index.html",
+        f"http://data.iadc.cnr.it/erddap/tabledap/{DS}",
+    ])
+    def test_matches(self, url):
+        assert iso_uuid.links_to_dataset(url, ERDDAP, DS)
+
+    @pytest.mark.parametrize("url", [
+        f"{ERDDAP}/erddap/tabledap/{DS}_extra",
+        f"{ERDDAP}/erddap/tabledap/other{DS}",
+        f"https://other.host/erddap/tabledap/{DS}",
+        f"{GN}/srv/api/records/{DS}",
+        f"{ERDDAP}/erddap/search/index.html?searchFor={DS}",
+        "",
+        None,
+    ])
+    def test_rejects(self, url):
+        assert not iso_uuid.links_to_dataset(url, ERDDAP, DS)
+
+
+class TestFindGnRecords:
+    def test_one_record(self):
+        with fake_gn([gn_hit(REC, f"{GN}/srv/api/records/{REC}",
+                             f"{ERDDAP}/erddap/tabledap/{DS}")]) as post:
+            assert iso_uuid.find_gn_records(GN, ERDDAP, DS) == [REC]
+        assert post.call_args.args[0] == f"{GN}/srv/api/search/records/_search"
+        should = post.call_args.kwargs["json"]["query"]["bool"]["should"]
+        assert {"prefix": {"linkUrl": f"{ERDDAP}/erddap/tabledap/{DS}"}} in should
+        assert {"prefix": {"linkUrl": f"http://data.iadc.cnr.it/erddap/files/{DS}"}} in should
+
+    def test_text_mention_without_link_is_ignored(self):
+        with fake_gn([gn_hit(REC, f"{GN}/srv/api/records/{REC}")]):
+            assert iso_uuid.find_gn_records(GN, ERDDAP, DS) == []
+
+    def test_files_link_counts(self):
+        with fake_gn([gn_hit(REC, f"{ERDDAP}/erddap/files/{DS}/")]):
+            assert iso_uuid.find_gn_records(GN, ERDDAP, DS) == [REC]
+
+    def test_collection_record_dropped(self):
+        # "MDI Mooring" links every dataset of the mooring (IADC ac4adff6)
+        collection = "ac4adff6-2fe7-4bee-ac04-29c692d5a288"
+        with fake_gn([gn_hit(REC, f"{ERDDAP}/erddap/tabledap/{DS}", "https://doi.org/10.53132/X.52"),
+                      gn_hit(collection, f"{ERDDAP}/erddap/tabledap/{DS}",
+                             f"{ERDDAP}/erddap/tabledap/5lewcb")]):
+            assert iso_uuid.find_gn_records(GN, ERDDAP, DS) == [REC]
+
+    def test_record_with_files_dir_link_is_not_a_collection(self):
+        # a record linking tabledap/<id> and files/<other dir name>/ still
+        # counts as a record of this dataset alone (DOI wins over the copy)
+        old = "ec33ff69-6338-44cc-8673-05ed48bc579f"
+        with fake_gn([gn_hit(REC, f"{ERDDAP}/erddap/files/f41d736ede4647aebed530383507ac3c/",
+                             f"{ERDDAP}/erddap/tabledap/{DS}", f"https://doi.org/10.71761/{REC}"),
+                      gn_hit(old, f"{ERDDAP}/erddap/tabledap/{DS}")]):
+            assert iso_uuid.find_gn_records(GN, ERDDAP, DS) == [REC]
+
+    def aerosol_hits(self):
+        # IADC aerosol_optical_gvb_2022: ec33ff69 is the dataset's record,
+        # 942bef94 the BETHA-NyA project record linking the same data, with DOI
+        own = "ec33ff69-6338-44cc-8673-05ed48bc579f"
+        project = "942bef94-6eb7-4c4a-a71b-4b534e808cf9"
+        hits = [gn_hit(project, f"{ERDDAP}/erddap/tabledap/{DS}.html",
+                       f"{ERDDAP}/erddap/files/f41d736ede4647aebed530383507ac3c/",
+                       f"https://doi.org/10.71761/{project}", title="Drivers of aerosol variability"),
+                gn_hit(own, f"{ERDDAP}/erddap/tabledap/{DS}",
+                       title="Aerosol absorption (AE33 aethalometer)  and scattering")]
+        return own, project, hits
+
+    def test_info_url_wins_over_doi(self):
+        own, project, hits = self.aerosol_hits()
+        with fake_gn(hits):
+            assert iso_uuid.find_gn_records(
+                GN, ERDDAP, DS, info_url=f"{GN}/srv/api/records/{own}") == [own]
+
+    def test_title_wins_over_doi(self):
+        own, project, hits = self.aerosol_hits()
+        with fake_gn(hits):
+            assert iso_uuid.find_gn_records(
+                GN, ERDDAP, DS, title="aerosol absorption (AE33 aethalometer) and scattering") == [own]
+
+    def test_nan_hints_ignored(self):
+        own, project, hits = self.aerosol_hits()
+        with fake_gn(hits):
+            assert iso_uuid.find_gn_records(GN, ERDDAP, DS, info_url=float("nan"),
+                                            title=float("nan")) == [project]
+
+    def test_without_hints_doi_wins(self):
+        own, project, hits = self.aerosol_hits()
+        with fake_gn(hits):
+            assert iso_uuid.find_gn_records(GN, ERDDAP, DS) == [project]
+
+    def test_collection_record_only_is_not_adopted(self):
+        # IADC amspmf: the only record is "ORCA-2020", linking several
+        # datasets; adopting it would overwrite the collection on import
+        collection = "0e110925-1f3d-4013-b048-e5a47ca3be6f"
+        with fake_gn([gn_hit(collection, f"{ERDDAP}/erddap/tabledap/{DS}",
+                             f"{ERDDAP}/erddap/tabledap/5lewcb", title="ORCA-2020")]):
+            found = iso_uuid.find_gn_records(GN, ERDDAP, DS)
+        assert found == []
+        assert found.shared == [(collection, "ORCA-2020")]
+
+    def test_duplicate_without_doi_dropped(self):
+        # NADC snow density: 389e77f8 (DOI) + e4d2683f (re-import, no DOI)
+        dup = "e4d2683f-1633-4fdc-8b9b-3600004fb03e"
+        with fake_gn([gn_hit(dup, f"{ERDDAP}/erddap/tabledap/{DS}"),
+                      gn_hit(REC, f"{ERDDAP}/erddap/tabledap/{DS}",
+                             f"https://doi.org/10.71761/{REC}")]):
+            assert iso_uuid.find_gn_records(GN, ERDDAP, DS) == [REC]
+
+    def test_duplicates_without_doi_stay_ambiguous(self):
+        # NADC domec_sp02: two records, neither with a DOI -> admin decides
+        dup = "e294e653-3024-4a7a-b741-29f2af061a01"
+        with fake_gn([gn_hit(REC, f"{ERDDAP}/erddap/tabledap/{DS}"),
+                      gn_hit(dup, f"{ERDDAP}/erddap/tabledap/{DS}")]):
+            assert iso_uuid.find_gn_records(GN, ERDDAP, DS) == [REC, dup]
+
+    def test_several_records(self):
+        other = "2b9cf1c7-7b14-4c10-89e8-99efcf800945"
+        with fake_gn([gn_hit(REC, f"{ERDDAP}/erddap/tabledap/{DS}"),
+                      gn_hit(other, f"{ERDDAP}/erddap/tabledap/{DS}.nc")]):
+            assert iso_uuid.find_gn_records(GN, ERDDAP, DS) == [REC, other]
+
+    def test_network_error(self):
+        with patch("iso_uuid.requests.post", side_effect=requests.ConnectionError("down")):
+            with pytest.raises(iso_uuid.GeoNetworkUnavailable):
+                iso_uuid.find_gn_records(GN, ERDDAP, DS)
+
+    def test_bad_answer(self):
+        response = MagicMock()
+        response.raise_for_status.return_value = None
+        response.json.side_effect = ValueError("not json")
+        with patch("iso_uuid.requests.post", return_value=response):
+            with pytest.raises(iso_uuid.GeoNetworkUnavailable):
+                iso_uuid.find_gn_records(GN, ERDDAP, DS)
+
+
+class TestResolveIsoUuid:
+    def test_stored_uuid_is_reused_without_lookup(self):
+        lookup = MagicMock()
+        assert iso_uuid.resolve_iso_uuid(REC, lookup) == (REC, False)
+        lookup.assert_not_called()
+
+    def test_existing_gn_record_is_adopted(self):
+        assert iso_uuid.resolve_iso_uuid(None, lambda: [REC]) == (REC, True)
+
+    def test_no_record_gives_new_uuid(self):
+        value, is_new = iso_uuid.resolve_iso_uuid(None, lambda: [])
+        assert is_new and iso_uuid.UUID_RE.match(value)
+
+    def test_several_records_stop_the_export(self):
+        with pytest.raises(iso_uuid.AmbiguousRecord) as e:
+            iso_uuid.resolve_iso_uuid(None, lambda: [REC, "x"])
+        assert e.value.uuids == [REC, "x"]
+
+    def test_shared_record_only_needs_confirmation(self):
+        found = iso_uuid.Found()
+        found.shared = [("0e110925", "ORCA-2020")]
+        with pytest.raises(iso_uuid.SharedRecordOnly) as e:
+            iso_uuid.resolve_iso_uuid(None, lambda: found)
+        assert e.value.shared == [("0e110925", "ORCA-2020")]
+        value, is_new = iso_uuid.resolve_iso_uuid(None, lambda: found, confirm_new=True)
+        assert is_new and iso_uuid.UUID_RE.match(value)
+
+    def test_lookup_failure_propagates(self):
+        def down():
+            raise iso_uuid.GeoNetworkUnavailable("down")
+        with pytest.raises(iso_uuid.GeoNetworkUnavailable):
+            iso_uuid.resolve_iso_uuid(None, down)
+
+    def test_second_export_reuses_first(self):
+        stored = None
+        first, is_new = iso_uuid.resolve_iso_uuid(stored, lambda: [])
+        assert is_new
+        stored = first
+        assert iso_uuid.resolve_iso_uuid(stored, lambda: []) == (first, False)
+
+
+class TestNormalizeUuid:
+    def test_bare(self):
+        assert iso_uuid.normalize_uuid(f"  {REC.upper()} ") == REC
+
+    def test_record_link(self):
+        assert iso_uuid.normalize_uuid(f"{GN}/srv/api/records/{REC}/") == REC
+
+    def test_doi_link(self):
+        assert iso_uuid.normalize_uuid(f"https://doi.org/10.71761/{REC}") == REC
+
+    def test_empty_clears(self):
+        assert iso_uuid.normalize_uuid("") is None
+        assert iso_uuid.normalize_uuid(None) is None
+
+    def test_garbage(self):
+        with pytest.raises(ValueError):
+            iso_uuid.normalize_uuid("not-a-uuid")
+
+
+# ---- carry-over of what GN curators added (keywords, associations, parent)
+
+import sys
+import types
+
+sys.modules.setdefault("main", types.SimpleNamespace(app=None))
+os_environ = __import__("os").environ
+os_environ.setdefault("GEONETWORK_URL", GN)
+import ISO19139 as iso_module  # noqa: E402
+
+iso_module.filepath = __import__("os").path.join(
+    __import__("os").path.dirname(__file__), "static", "xml", "iso19139.xml")
+
+EXISTING = f"""<gmd:MD_Metadata xmlns:gmd="http://www.isotc211.org/2005/gmd"
+    xmlns:gco="http://www.isotc211.org/2005/gco" xmlns:gmx="http://www.isotc211.org/2005/gmx"
+    xmlns:xlink="http://www.w3.org/1999/xlink">
+  <gmd:fileIdentifier><gco:CharacterString>{REC}</gco:CharacterString></gmd:fileIdentifier>
+  <gmd:parentIdentifier><gco:CharacterString>parent-uuid</gco:CharacterString></gmd:parentIdentifier>
+  <gmd:identificationInfo><gmd:MD_DataIdentification>
+    <gmd:citation><gmd:CI_Citation>
+      <gmd:title><gco:CharacterString>t</gco:CharacterString></gmd:title>
+      <gmd:identifier><gmd:MD_Identifier><gmd:code>
+        <gmx:Anchor xlink:href="https://doi.org/10.71761/{REC}">10.71761/{REC}</gmx:Anchor>
+      </gmd:code></gmd:MD_Identifier></gmd:identifier>
+    </gmd:CI_Citation></gmd:citation>
+    <gmd:descriptiveKeywords><gmd:MD_Keywords>
+      <gmd:keyword><gco:CharacterString>sea_water_temperature</gco:CharacterString></gmd:keyword>
+    </gmd:MD_Keywords></gmd:descriptiveKeywords>
+    <gmd:descriptiveKeywords><gmd:MD_Keywords>
+      <gmd:keyword><gco:CharacterString>SNOW DEPTH</gco:CharacterString></gmd:keyword>
+      <gmd:thesaurusName><gmd:CI_Citation><gmd:title><gco:CharacterString>GCMD - Science Keywords</gco:CharacterString></gmd:title></gmd:CI_Citation></gmd:thesaurusName>
+    </gmd:MD_Keywords></gmd:descriptiveKeywords>
+    <gmd:aggregationInfo><gmd:MD_AggregateInformation>
+      <gmd:aggregateDataSetIdentifier><gmd:MD_Identifier><gmd:code><gco:CharacterString>other-uuid</gco:CharacterString></gmd:code></gmd:MD_Identifier></gmd:aggregateDataSetIdentifier>
+    </gmd:MD_AggregateInformation></gmd:aggregationInfo>
+  </gmd:MD_DataIdentification></gmd:identificationInfo>
+  <gmd:distributionInfo><gmd:MD_Distribution><gmd:transferOptions><gmd:MD_DigitalTransferOptions>
+    <gmd:onLine><gmd:CI_OnlineResource>
+      <gmd:linkage><gmd:URL>{GN}/srv/api/records/{REC}</gmd:URL></gmd:linkage>
+      <gmd:protocol><gco:CharacterString>WWW:LINK-1.0-http--link</gco:CharacterString></gmd:protocol>
+    </gmd:CI_OnlineResource></gmd:onLine>
+    <gmd:onLine><gmd:CI_OnlineResource>
+      <gmd:linkage><gmd:URL>https://www.researchinsvalbard.no/project/6622</gmd:URL></gmd:linkage>
+    </gmd:CI_OnlineResource></gmd:onLine>
+    <gmd:onLine><gmd:CI_OnlineResource>
+      <gmd:linkage><gmd:URL>https://doi.org/10.71761/{REC}</gmd:URL></gmd:linkage>
+      <gmd:protocol><gco:CharacterString>DOI</gco:CharacterString></gmd:protocol>
+    </gmd:CI_OnlineResource></gmd:onLine>
+  </gmd:MD_DigitalTransferOptions></gmd:transferOptions></gmd:MD_Distribution></gmd:distributionInfo>
+</gmd:MD_Metadata>"""
+
+
+def fake_record(status=200, body=EXISTING):
+    response = MagicMock()
+    response.status_code = status
+    response.content = body.encode()
+    response.raise_for_status.side_effect = (
+        None if status < 400 else requests.HTTPError(str(status)))
+    return patch("iso_uuid.requests.get", return_value=response)
+
+
+class TestGnRecordExtras:
+    def test_reads_keywords_associations_parent(self):
+        with fake_record():
+            extras = iso_uuid.gn_record_extras(GN, REC)
+        assert len(extras["keywords"]) == 2
+        assert len(extras["aggregation"]) == 1
+        assert extras["parent"] == {"gco:CharacterString": "parent-uuid"}
+
+    def test_missing_record(self):
+        with fake_record(404, ""):
+            extras = iso_uuid.gn_record_extras(GN, REC)
+        assert not extras["exists"] and not extras["keywords"] and not extras["links"]
+
+    def test_private_record(self):
+        with fake_record(403, ""):
+            extras = iso_uuid.gn_record_extras(GN, REC)
+        assert extras["exists"] and extras["private"] and not extras["links"]
+
+    def test_server_error_stops(self):
+        with fake_record(500, ""):
+            with pytest.raises(iso_uuid.GeoNetworkUnavailable):
+                iso_uuid.gn_record_extras(GN, REC)
+
+    def test_garbage_stops(self):
+        with fake_record(200, "<html>oops"):
+            with pytest.raises(iso_uuid.GeoNetworkUnavailable):
+                iso_uuid.gn_record_extras(GN, REC)
+
+
+class TestKeepFromExistingRecord:
+    def export(self):
+        with fake_record():
+            extras = iso_uuid.gn_record_extras(GN, REC)
+        m = iso_module.ISO19139(REC)
+        m.keywords_freetext("sea_water_temperature")
+        m.keep_from_existing_record(extras)
+        return m.mydict["gmd:MD_Metadata"]
+
+    def test_keywords_merged_without_duplicating_cms_block(self):
+        ident = self.export()["gmd:identificationInfo"]["gmd:MD_DataIdentification"]
+        blocks = ident["gmd:descriptiveKeywords"]
+        assert len(blocks) == 2
+        assert "gmd:thesaurusName" in blocks[1]["gmd:MD_Keywords"]
+
+    def test_links_kept_without_doubling_cms_links(self):
+        with fake_record():
+            extras = iso_uuid.gn_record_extras(GN, REC)
+        assert len(extras["links"]) == 3
+        m = iso_module.ISO19139(REC)
+        m.add_link(m.link, "WWW:LINK-1.0-http--link", "Landing page", "Metadata landing page")
+        m.add_link(f"{ERDDAP}/erddap/tabledap/{DS}", "WWW:LINK-1.0-http--opendap", "OPeNDAP URL", "")
+        m.keep_from_existing_record(extras)
+        options = m.mydict["gmd:MD_Metadata"]["gmd:distributionInfo"]["gmd:MD_Distribution"][
+            "gmd:transferOptions"]["gmd:MD_DigitalTransferOptions"]
+        urls = [iso_module._link_url(o["gmd:onLine"]) for o in options]
+        assert urls == [f"{GN}/srv/api/records/{REC}", f"{ERDDAP}/erddap/tabledap/{DS}",
+                        "https://www.researchinsvalbard.no/project/6622",
+                        f"https://doi.org/10.71761/{REC}"]
+
+    def test_doi_citation_identifier_kept(self):
+        citation = self.export()["gmd:identificationInfo"]["gmd:MD_DataIdentification"][
+            "gmd:citation"]["gmd:CI_Citation"]
+        code = citation["gmd:identifier"]["gmd:MD_Identifier"]["gmd:code"]
+        assert code["gmx:Anchor"]["@xlink:href"] == f"https://doi.org/10.71761/{REC}"
+
+    def test_landing_page_identifier_without_doi(self):
+        m = iso_module.ISO19139(REC)
+        m.keep_from_existing_record({"keywords": [], "aggregation": [], "parent": None,
+                                     "doi_identifier": None, "links": [],
+                                     "exists": False, "private": False})
+        code = m.mydict["gmd:MD_Metadata"]["gmd:identificationInfo"]["gmd:MD_DataIdentification"][
+            "gmd:citation"]["gmd:CI_Citation"]["gmd:identifier"]["gmd:MD_Identifier"]["gmd:code"]
+        assert code["gco:CharacterString"].endswith(f"/srv/api/records/{REC}")
+
+    def test_element_order(self):
+        md = self.export()
+        keys = [k for k in md if not k.startswith("@")]
+        assert keys.index("gmd:parentIdentifier") == keys.index("gmd:characterSet") + 1
+        ident = [k for k in md["gmd:identificationInfo"]["gmd:MD_DataIdentification"]
+                 if not k.startswith("@")]
+        assert ident.index("gmd:resourceConstraints") < ident.index("gmd:aggregationInfo") \
+            < ident.index("gmd:spatialRepresentationType")
+
+    def test_nothing_to_keep(self):
+        m = iso_module.ISO19139(REC)
+        before = repr(m.mydict)
+        m.keep_from_existing_record({"keywords": [], "aggregation": [], "parent": None,
+                                     "doi_identifier": None, "links": [],
+                                     "exists": False, "private": False})
+        assert repr(m.mydict) == before
+
+
+# --- metadata_link: where the record UUID is kept ---------------------------
+
+@pytest.mark.parametrize("value, expected", [
+    (f"{GN}/srv/api/records/{REC}", REC),
+    (f"{GN}/srv/ita/catalog.search#/metadata/{REC}", REC),
+    (f"https://doi.org/10.71761/{REC}", REC),
+    (f"https://other.catalog.org/records/{REC}", None),   # another catalog
+    (f"{GN}/srv/eng/catalog.search", None),                 # no UUID
+    ("", None), (None, None), (float("nan"), None),
+])
+def test_uuid_from_metadata_link(value, expected):
+    assert iso_uuid.uuid_from_metadata_link(value, GN) == expected
+
+
+XML = f"""<dataset type="EDDTableFromAsciiFiles" datasetID="{DS}" active="true">
+    <!-- keep me -->
+    <reloadEveryNMinutes>10080</reloadEveryNMinutes>
+    <addAttributes>
+        <att name="title">T &amp; U</att>
+        <att name="infoUrl">https://x.org</att>
+    </addAttributes>
+    <dataVariable>
+        <sourceName>time</sourceName>
+        <addAttributes>
+            <att name="units">s</att>
+        </addAttributes>
+    </dataVariable>
+</dataset>
+"""
+
+
+def _global_atts(text):
+    import xmltodict
+    d = xmltodict.parse(text, force_list=("att", "dataVariable"))["dataset"]
+    return {a["@name"]: a.get("#text") for a in d["addAttributes"]["att"]}, d
+
+
+def test_set_metadata_link_adds_to_global_block_only():
+    url = iso_uuid.metadata_link_url(GN, REC)
+    out = iso_uuid.set_metadata_link(XML, url)
+    atts, d = _global_atts(out)
+    assert atts["metadata_link"] == url
+    assert atts["title"] == "T & U"
+    assert [a["@name"] for a in d["dataVariable"][0]["addAttributes"]["att"]] == ["units"]
+    assert "<!-- keep me -->" in out
+    # only one line added, the rest of the file is untouched
+    assert out.replace(f'        <att name="metadata_link">{url}</att>\n', "", 1) == XML
+
+
+def test_set_metadata_link_replaces_existing():
+    first = iso_uuid.set_metadata_link(XML, "https://old.example/x")
+    url = iso_uuid.metadata_link_url(GN, REC)
+    out = iso_uuid.set_metadata_link(first, url)
+    assert out.count("metadata_link") == 1
+    assert _global_atts(out)[0]["metadata_link"] == url
+
+
+def test_set_metadata_link_empty_block_and_escaping():
+    xml = f'<dataset datasetID="{DS}">\n    <addAttributes/>\n    <dataVariable><sourceName>a</sourceName></dataVariable>\n</dataset>\n'
+    out = iso_uuid.set_metadata_link(xml, "https://g.org/r?a=1&b=2")
+    assert _global_atts(out)[0]["metadata_link"] == "https://g.org/r?a=1&b=2"
+
+
+def test_set_metadata_link_without_global_block_fails():
+    xml = f'<dataset datasetID="{DS}">\n    <dataVariable><addAttributes><att name="u">s</att></addAttributes></dataVariable>\n</dataset>\n'
+    with pytest.raises(ValueError):
+        iso_uuid.set_metadata_link(xml, "https://g.org/r")
+
+
+# --- merge: the CMS replaces only its own fields, the rest of GN stays -------
+
+CURATED = f"""<gmd:MD_Metadata xmlns:gmd="http://www.isotc211.org/2005/gmd"
+    xmlns:gco="http://www.isotc211.org/2005/gco" xmlns:gmx="http://www.isotc211.org/2005/gmx"
+    xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:gml="http://www.opengis.net/gml/3.2">
+  <gmd:fileIdentifier><gco:CharacterString>{REC}</gco:CharacterString></gmd:fileIdentifier>
+  <gmd:language><gmd:LanguageCode codeList="x" codeListValue="ita"/></gmd:language>
+  <gmd:identificationInfo><gmd:MD_DataIdentification>
+    <gmd:citation><gmd:CI_Citation>
+      <gmd:title><gco:CharacterString>Title edited in GN</gco:CharacterString></gmd:title>
+      <gmd:date><gmd:CI_Date><gmd:date><gco:Date>2020-01-01</gco:Date></gmd:date>
+        <gmd:dateType><gmd:CI_DateTypeCode codeList="x" codeListValue="creation"/></gmd:dateType></gmd:CI_Date></gmd:date>
+      <gmd:date><gmd:CI_Date><gmd:date><gco:Date>2026-05-05</gco:Date></gmd:date>
+        <gmd:dateType><gmd:CI_DateTypeCode codeList="x" codeListValue="revision"/></gmd:dateType></gmd:CI_Date></gmd:date>
+      <gmd:citedResponsibleParty><gmd:CI_ResponsibleParty>
+        <gmd:organisationName><gco:CharacterString>Funder</gco:CharacterString></gmd:organisationName>
+      </gmd:CI_ResponsibleParty></gmd:citedResponsibleParty>
+    </gmd:CI_Citation></gmd:citation>
+    <gmd:abstract><gco:CharacterString>Abstract edited in GN</gco:CharacterString></gmd:abstract>
+    <gmd:status><gmd:MD_ProgressCode codeList="x" codeListValue="completed"/></gmd:status>
+    <gmd:graphicOverview><gmd:MD_BrowseGraphic>
+      <gmd:fileName><gco:CharacterString>{GN}/srv/api/records/{REC}/attachments/map.png</gco:CharacterString></gmd:fileName>
+    </gmd:MD_BrowseGraphic></gmd:graphicOverview>
+    <gmd:descriptiveKeywords><gmd:MD_Keywords>
+      <gmd:keyword><gco:CharacterString>air_temperature, relative_humidity</gco:CharacterString></gmd:keyword>
+    </gmd:MD_Keywords></gmd:descriptiveKeywords>
+    <gmd:descriptiveKeywords><gmd:MD_Keywords>
+      <gmd:keyword><gco:CharacterString>Ny-Alesund</gco:CharacterString></gmd:keyword>
+      <gmd:keyword><gco:CharacterString>Svalbard</gco:CharacterString></gmd:keyword>
+    </gmd:MD_Keywords></gmd:descriptiveKeywords>
+    <gmd:resourceConstraints><gmd:MD_LegalConstraints>
+      <gmd:useLimitation><gco:CharacterString>old license</gco:CharacterString></gmd:useLimitation>
+    </gmd:MD_LegalConstraints></gmd:resourceConstraints>
+    <gmd:resourceConstraints><gmd:MD_SecurityConstraints>
+      <gmd:classification><gmd:MD_ClassificationCode codeList="x" codeListValue="unclassified"/></gmd:classification>
+    </gmd:MD_SecurityConstraints></gmd:resourceConstraints>
+    <gmd:topicCategory><gmd:MD_TopicCategoryCode>climatologyMeteorologyAtmosphere</gmd:MD_TopicCategoryCode></gmd:topicCategory>
+    <gmd:supplementalInformation><gco:CharacterString>notes</gco:CharacterString></gmd:supplementalInformation>
+  </gmd:MD_DataIdentification></gmd:identificationInfo>
+  <gmd:dataQualityInfo><gmd:DQ_DataQuality>
+    <gmd:lineage><gmd:LI_Lineage>
+      <gmd:statement><gco:CharacterString>old lineage</gco:CharacterString></gmd:statement>
+      <gmd:processStep><gmd:LI_ProcessStep><gmd:description><gco:CharacterString>calibrated</gco:CharacterString></gmd:description></gmd:LI_ProcessStep></gmd:processStep>
+    </gmd:LI_Lineage></gmd:lineage>
+  </gmd:DQ_DataQuality></gmd:dataQualityInfo>
+</gmd:MD_Metadata>"""
+
+
+class TestMergeWithCuratedRecord:
+    def export(self):
+        with fake_record(body=CURATED):
+            extras = iso_uuid.gn_record_extras(GN, REC)
+        m = iso_module.ISO19139(REC)
+        m.title("Title from ERDDAP")
+        m.abstract("Abstract from ERDDAP")
+        m.dataset_creation_date("2024-01-01")
+        m.dataset_publication_date("2024-01-02")
+        m.license("CC-BY-4.0")
+        m.lineage("history from ERDDAP")
+        m.keywords_freetext("air_temperature, wind_speed")
+        m.keep_from_existing_record(extras)
+        text = xmltodict.unparse(m.mydict)   # must still serialize
+        return xmltodict.parse(text)["gmd:MD_Metadata"]
+
+    def ident(self):
+        return self.export()["gmd:identificationInfo"]["gmd:MD_DataIdentification"]
+
+    def test_cms_fields_replace_gn(self):
+        ident = self.ident()
+        citation = ident["gmd:citation"]["gmd:CI_Citation"]
+        assert citation["gmd:title"]["gco:CharacterString"] == "Title from ERDDAP"
+        assert ident["gmd:abstract"]["gco:CharacterString"] == "Abstract from ERDDAP"
+        legal = [c for c in ident["gmd:resourceConstraints"] if "gmd:MD_LegalConstraints" in c]
+        assert len(legal) == 1 and "creativecommons" in str(legal[0])
+
+    def test_curated_fields_kept(self):
+        ident = self.ident()
+        assert "map.png" in str(ident["gmd:graphicOverview"])
+        assert ident["gmd:topicCategory"]["gmd:MD_TopicCategoryCode"] == "climatologyMeteorologyAtmosphere"
+        assert ident["gmd:status"]["gmd:MD_ProgressCode"]["@codeListValue"] == "completed"
+        assert ident["gmd:supplementalInformation"]["gco:CharacterString"] == "notes"
+        assert any("gmd:MD_SecurityConstraints" in c for c in ident["gmd:resourceConstraints"])
+        citation = ident["gmd:citation"]["gmd:CI_Citation"]
+        assert "Funder" in str(citation["gmd:citedResponsibleParty"])
+
+    def test_dates_cms_plus_gn_revision(self):
+        dates = self.ident()["gmd:citation"]["gmd:CI_Citation"]["gmd:date"]
+        got = [(d["gmd:CI_Date"]["gmd:dateType"]["gmd:CI_DateTypeCode"]["@codeListValue"],
+                d["gmd:CI_Date"]["gmd:date"]["gco:Date"]) for d in dates]
+        assert got == [("creation", "2024-01-01"), ("publication", "2024-01-02"),
+                       ("revision", "2026-05-05")]
+
+    def test_old_cms_keyword_block_replaced_hand_block_kept(self):
+        blocks = self.ident()["gmd:descriptiveKeywords"]
+        texts = [str(b) for b in blocks]
+        assert len(blocks) == 2
+        assert "wind_speed" in texts[0]
+        assert "relative_humidity" not in "".join(texts)
+        assert "Svalbard" in texts[1]
+
+    def test_lineage_statement_replaced_process_steps_kept(self):
+        lineage = self.export()["gmd:dataQualityInfo"]["gmd:DQ_DataQuality"]["gmd:lineage"]["gmd:LI_Lineage"]
+        assert lineage["gmd:statement"]["gco:CharacterString"] == "history from ERDDAP"
+        assert "calibrated" in str(lineage["gmd:processStep"])
+
+    def test_gn_language_kept_template_defaults_fill_the_rest(self):
+        md = self.export()
+        assert md["gmd:language"]["gmd:LanguageCode"]["@codeListValue"] == "ita"
+        assert "gmd:metadataStandardName" in md      # from the CMS template
+        assert "gmd:spatialResolution" in md["gmd:identificationInfo"]["gmd:MD_DataIdentification"]
+
+    def test_schema_order(self):
+        md = self.export()
+        keys = [k for k in md if not k.startswith("@")]
+        assert keys == [k for k in iso_module.MD_METADATA_ORDER if k in keys]
+        ident = [k for k in md["gmd:identificationInfo"]["gmd:MD_DataIdentification"]
+                 if not k.startswith("@")]
+        assert ident == [k for k in iso_module.DATA_IDENTIFICATION_ORDER if k in ident]
+
+    def test_namespaces_from_both(self):
+        md = self.export()
+        assert md["@xmlns:gml"] == "http://www.opengis.net/gml/3.2"
+        assert "@xmlns:srv" in md   # template's
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("sea_water_temperature, air_temperature", True),
+    ("time, sensible heat flux, monin-obhukov length", True),   # pre-CF names (9f1d8399)
+    ("air_temperature", True),
+    ("", True),
+    ("Svalbard", False),
+    ("SNOW DEPTH", False),
+])
+def test_cms_keyword_block_detection(text, expected):
+    block = {"gmd:MD_Keywords": {"gmd:keyword": {"gco:CharacterString": text or None}}}
+    assert iso_module._is_cms_keyword_block(block) is expected
+
+
+def test_thesaurus_block_never_taken_for_cms_block():
+    block = {"gmd:MD_Keywords": {"gmd:keyword": {"gco:CharacterString": "air_temperature"},
+                                 "gmd:thesaurusName": {"x": "y"}}}
+    assert iso_module._is_cms_keyword_block(block) is False
+
+
+# --- metadata_link on save ----------------------------------------------------
+
+LINK = f"{GN}/srv/api/records/{REC}"
+OTHER = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+U = iso_uuid.UNCHANGED
+
+
+@pytest.mark.parametrize("admin, submitted, previous, stored, expected", [
+    # nothing changed
+    (False, LINK, LINK, REC, (U, U, False)),
+    (True, "", "", None, (U, U, False)),
+    # non-admin removes or changes it: put back from the database
+    (False, "", LINK, REC, (LINK, U, True)),
+    (False, f"{GN}/srv/api/records/{OTHER}", LINK, REC, (LINK, U, True)),
+    # edit page opened before the first export (file got the link since): put back
+    (False, "", LINK, REC, (LINK, U, True)),
+    # non-admin adds one where there is none: removed
+    (False, f"{GN}/srv/api/records/{OTHER}", "", None, (None, U, True)),
+    # non-admin can't replace an author's link to another catalog
+    (False, "", "https://other.org/x", REC, ("https://other.org/x", U, True)),
+    # admin sets / changes it: database follows
+    (True, f"{GN}/srv/api/records/{OTHER}", LINK, REC, (U, OTHER, False)),
+    (True, f"https://doi.org/10.71761/{OTHER}", "", None, (U, OTHER, False)),
+    # admin clears it: next export looks GN up again
+    (True, "", LINK, REC, (U, None, False)),
+    # admin writes a link to another catalog: kept, database untouched, warned
+    (True, "https://other.org/x", LINK, REC, (U, U, True)),
+])
+def test_metadata_link_on_save(admin, submitted, previous, stored, expected):
+    link, new_uuid, warning = iso_uuid.metadata_link_on_save(admin, submitted, previous, stored, GN)
+    assert (link, new_uuid, bool(warning)) == expected
+
+
+def test_remove_metadata_link():
+    with_link = iso_uuid.set_metadata_link(XML, LINK)
+    assert iso_uuid.remove_metadata_link(with_link) == XML
+    assert iso_uuid.remove_metadata_link(XML) == XML

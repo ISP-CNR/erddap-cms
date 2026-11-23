@@ -5,6 +5,8 @@ from main import app
 import multiauth
 from Dataset import Dataset, FORCE_LIST
 from ISO19139 import ISO19139
+import iso_uuid
+import urllib.parse
 import base64
 import tempfile
 import netCDF4 as nc
@@ -108,6 +110,40 @@ def save(dataset):
                          f"the same number of ';'-separated entries (got {contributor_counts})"
             }, 400
 
+    # metadata_link (the GeoNetwork record URL) is written by the ISO export
+    # from datasets.iso_uuid: only admins can change it (see
+    # iso_uuid.metadata_link_on_save())
+    save_warning = None
+    if new_dataset is not None:
+        try:
+            previous_link = dataset._get_global_attribute('metadata_link')
+        except (KeyError, TypeError):
+            previous_link = ""
+        geonetwork_url = os.environ.get('GEONETWORK_URL', '')
+        link, new_uuid, save_warning = iso_uuid.metadata_link_on_save(
+            multiauth.current_user.is_admin(), _global_attribute('metadata_link'), previous_link,
+            multiauth.get_dataset_iso_uuid(dataset.id), geonetwork_url)
+        if link is not iso_uuid.UNCHANGED:
+            try:
+                filecontent = (iso_uuid.set_metadata_link(filecontent, link) if link
+                               else iso_uuid.remove_metadata_link(filecontent))
+            except ValueError:
+                pass   # no global <addAttributes>: nothing to protect
+        if new_uuid is not iso_uuid.UNCHANGED:
+            multiauth.set_dataset_iso_uuid(dataset.id, new_uuid)
+            app.logger.info("ISO record UUID for %s set by %s: %s", dataset.id,
+                            multiauth.current_user, new_uuid)
+            if new_uuid:
+                try:
+                    record = iso_uuid.gn_record_extras(geonetwork_url, new_uuid)
+                    if not record["exists"]:
+                        save_warning = (f"GeoNetwork has no record {new_uuid}: the next ISO export "
+                                        "will create it with this identifier. Check the link if you "
+                                        "meant an existing record.")
+                except iso_uuid.GeoNetworkUnavailable:
+                    save_warning = (f"GeoNetwork could not be reached to check record {new_uuid}; "
+                                    "the link was saved anyway.")
+
     # Append two new lines after the filecontent if not already present
     if (filecontent[-1] != '\n'):
         filecontent = filecontent + '\n\n'
@@ -176,6 +212,8 @@ def save(dataset):
         except Exception as e:
             logger.exception(e)
 
+    if save_warning:
+        return { "result": "ok", "warning": save_warning }
     return "ok"
 
 @app.route(f"{URL_PATH}/api/dataset/reload")
@@ -512,22 +550,120 @@ def delete_erddap_user():
 @multiauth.active_required
 def dataset_generate_iso19139():
 
-  filename = request.json['datasetFilename']
+  filename = os.path.basename(request.json['datasetFilename'])
 
   # get the dataset info
   filepath = xmldir+"/"+filename
   dataset = Dataset(filepath)
 
+  # the export writes the record UUID into the CMS database and the dataset
+  # XML (metadata_link): only for people who can see the dataset in the CMS
+  if not multiauth.current_user.can_read(dataset.id):
+    return { "error" : "You don't have access to this dataset" }, 403
+
   if dataset.published == False:
     return { "error" : "Dataset is not published" }, 403
-  
+
   # one request to ERDDAP for all the attributes below
   info = get_dataset_info_from_ERDDAP(dataset.id)
 
   def attribute(name):
     return get_attribute_from_info(info, name)
 
-  iso_metadata = ISO19139()
+  # the same record UUID on every export, so re-importing into GeoNetwork
+  # updates the existing record (and its DOI) instead of creating a new one.
+  # The CMS database has it from the first export on; before that, an admin
+  # may have set metadata_link by hand, else GeoNetwork is searched for a
+  # record of this dataset, else a new UUID is made
+  geonetwork_url = os.environ['GEONETWORK_URL']
+  try:
+    current_link = dataset._get_global_attribute('metadata_link')
+  except (KeyError, TypeError):   # *FromErddap or empty <addAttributes/>
+    current_link = ""
+  link_uuid = iso_uuid.uuid_from_metadata_link(current_link, geonetwork_url)
+  db_uuid = multiauth.get_dataset_iso_uuid(dataset.id)
+  try:
+    record_uuid, is_new = iso_uuid.resolve_iso_uuid(
+      db_uuid or link_uuid,
+      lambda: iso_uuid.find_gn_records(geonetwork_url, ERDDAP_BASE_URL, dataset.id,
+                                       attribute('infoUrl'), attribute('title')),
+      confirm_new=bool(request.json.get('confirmNewRecord')),
+    )
+  except iso_uuid.SharedRecordOnly as e:
+    # one ERDDAP dataset = one GN record: the dataset gets its own record,
+    # the shared one (paper, project, mooring...) stays as it is. Nothing is
+    # saved until the user confirms (index.js asks and sends confirmNewRecord)
+    shared = "\n".join(f"- {title} ({uuid})" for uuid, title in e.shared)
+    return { "confirm" : "This dataset is not described by a GeoNetwork record of its own, "
+             "only by record(s) shared with other datasets:\n" + shared + "\n\n"
+             "Continue to create a NEW record for this dataset alone (the shared record "
+             "is not changed; you can link the two in GeoNetwork). If the dataset already "
+             "has its own record that isn't public, cancel and ask an admin to set the "
+             "dataset attribute metadata_link to that record's URL." }, 409
+  except iso_uuid.AmbiguousRecord as e:
+    return { "error" : "Several GeoNetwork records link to this dataset ("
+             + ", ".join(e.uuids) + "). An admin has to set the dataset attribute metadata_link to "
+             f"the right one ({geonetwork_url}/srv/api/records/<uuid>), then export again." }, 409
+  except iso_uuid.GeoNetworkUnavailable as e:
+    app.logger.warning("GeoNetwork lookup for %s failed: %s", dataset.id, e)
+    return { "error" : "GeoNetwork could not be searched for an existing record of "
+             "this dataset, so the export was stopped to avoid creating a duplicate. "
+             "Retry later, or ask an admin to set the dataset attribute metadata_link to the "
+             "record URL." }, 503
+  # keep what GeoNetwork curators added to the record (DOI, links, thesaurus
+  # keywords, associations, parent): an overwrite import would remove them
+  try:
+    gn_extras = iso_uuid.gn_record_extras(geonetwork_url, record_uuid)
+  except iso_uuid.GeoNetworkUnavailable as e:
+    app.logger.warning("GeoNetwork record read for %s failed: %s", record_uuid, e)
+    return { "error" : "GeoNetwork could not be read for the existing record of this "
+             "dataset, so the export was stopped (importing it would remove the DOI link, "
+             "keywords and associations added in GeoNetwork). Retry later." }, 503
+  if not db_uuid:
+    app.logger.info("ISO record UUID for %s: %s", dataset.id, record_uuid)
+    multiauth.set_dataset_iso_uuid(dataset.id, record_uuid)
+
+  # public copy in the dataset XML, unless it already says the same or links
+  # another catalog (an author's link: kept). ERDDAP shows it after the next
+  # Publish/Reload: nothing is reloaded here, so unpublished edits in the same
+  # file are not pushed live by an export
+  link_note = ""
+  if link_uuid != record_uuid and not (current_link and link_uuid is None):
+    try:
+      with open(filepath) as f:
+        text = f.read()
+      text = iso_uuid.set_metadata_link(text, iso_uuid.metadata_link_url(geonetwork_url, record_uuid))
+      with open(filepath, 'w') as f:
+        f.write(text)
+      link_note = (" The record URL was saved in the dataset as metadata_link: ERDDAP shows "
+                   "it after the next Publish.")
+    except Exception as e:   # e.g. *FromErddap datasets have no attributes of their own
+      app.logger.warning("metadata_link not written for %s: %s", dataset.id, e)
+
+  # told to the user after the download (index.js), so the GN import is done
+  # the right way
+  if gn_extras["private"]:
+    notice = (f"This updates the existing GeoNetwork record {record_uuid}, which is not "
+              "public: the CMS could not read it, so DOI, keywords and links added in "
+              "GeoNetwork are NOT in this file and an overwrite import would remove them. "
+              "Make the record public first, or edit it in GeoNetwork.")
+  elif gn_extras["exists"]:
+    notice = (f"This updates the existing GeoNetwork record {record_uuid}. Import it with "
+              "\"Overwrite metadata with same UUID\": its DOI, links, keywords and "
+              "associations added in GeoNetwork are kept in this file.")
+  elif not is_new:
+    # the UUID was given out by an earlier export, but GN has no such record
+    notice = (f"GeoNetwork has no record {record_uuid} yet. Import this file leaving "
+              "\"Record identifier processing\" on \"None\". If you already imported an "
+              "earlier export of this dataset, it was imported with \"Generate UUID\" and "
+              "got another identifier: delete that record, it would be a duplicate.")
+  else:
+    notice = (f"This creates a new GeoNetwork record ({record_uuid}): import it leaving "
+              "\"Record identifier processing\" on \"None\". Later exports of this "
+              "dataset will update that same record.")
+  notice += link_note
+
+  iso_metadata = ISO19139(record_uuid)
 
   iso_metadata.publisher_name(attribute('publisher_name'))
   iso_metadata.publisher_url(attribute('publisher_url'), attribute('publisher_name'))
@@ -613,10 +749,14 @@ def dataset_generate_iso19139():
   iso_metadata.end_time_period(attribute('time_coverage_end'))
 
   iso_metadata.keywords_freetext(get_standard_names_from_info(info))
+  iso_metadata.keep_from_existing_record(gn_extras)
   
   iso_metadata.generateXML(dataset.id)
 
-  return send_from_directory("/var/www/html/frontend/metadata", f"{dataset.id}.xml", as_attachment=True)
+  response = send_from_directory("/var/www/html/frontend/metadata", f"{dataset.id}.xml", as_attachment=True)
+  # header values must be latin-1: percent-encode, index.js decodes it
+  response.headers["X-ISO-Notice"] = urllib.parse.quote(notice)
+  return response
 
 @app.route(f"{URL_PATH}/api/dataset/newfromerddap", methods=['POST'])
 @multiauth.login_required

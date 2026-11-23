@@ -49,6 +49,11 @@ async function postSave(id, text, onSaved) {
       showSaveError(`Not saved: ${detail || 'the server refused the changes (error ' + response.status + ')'}.`);
       return;
     }
+    // saved, possibly with a note (e.g. metadata_link, see api.py's save())
+    try {
+      const json = await response.clone().json();
+      if (json && json.warning) window.alert(`Saved. ${json.warning}`);
+    } catch (e) { /* plain "ok" */ }
     onSaved();
   } catch (e) {
     showSaveError('Not saved: the server could not be reached.');

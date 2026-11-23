@@ -1,3 +1,4 @@
+import re
 import xmltodict
 import uuid
 import datetime
@@ -13,9 +14,11 @@ class ISO19139:
   geonetwork_url = None
   link = None
 
-  def __init__(self):
+  def __init__(self, record_uuid=None):
     iso8601timestamp = datetime.datetime.now().replace(microsecond=0).isoformat()
-    self.id = str(uuid.uuid4())
+    # the dataset's stable record UUID (see iso_uuid.py): reusing it is what
+    # makes a GeoNetwork re-import update the record instead of adding one
+    self.id = record_uuid or str(uuid.uuid4())
     self._first_poc_used = False
     self.geonetwork_url = os.environ['GEONETWORK_URL']
     self.link = f"{self.geonetwork_url}/srv/api/records/{self.id}"
@@ -231,9 +234,267 @@ class ISO19139:
     self.mydict["gmd:MD_Metadata"]["gmd:identificationInfo"]["gmd:MD_DataIdentification"]["gmd:descriptiveKeywords"]["gmd:MD_Keywords"]["gmd:keyword"]["gco:CharacterString"] = value
 
 
+  def keep_from_existing_record(self, extras):
+    """Merge the CMS export into the existing GeoNetwork record (see
+    iso_uuid.gn_record_extras): an overwrite import replaces the whole
+    record, so whatever the CMS doesn't fill itself must be in this file.
+
+    The CMS replaces only what it derives from ERDDAP and the CMS: file
+    identifier, metadata contact and date stamp, title and its creation/
+    publication dates, abstract, points of contact, license/embargo
+    constraints, extent, its own free-text keyword block, distribution format
+    and distributor, its own links, lineage statement. Everything else of the
+    GN record stays as it is: DOI (citation identifier and link), other links,
+    thesaurus and hand-made keywords, overview image, topic category,
+    associations, parent record, status, maintenance, other citation dates
+    and responsible parties, other dataQualityInfo blocks, any element the CMS
+    template doesn't have. Template defaults (language, status, spatial
+    resolution, ...) are used only when the GN record has none."""
+    gn = extras.get("record")
+    if not gn:
+      return
+    cms = self.mydict["gmd:MD_Metadata"]
+    self.mydict["gmd:MD_Metadata"] = _merge(cms, gn, MD_METADATA_ORDER, MD_METADATA_OWNED, {
+      "gmd:identificationInfo": _merge_identification,
+      "gmd:distributionInfo": _merge_distribution,
+      "gmd:dataQualityInfo": _merge_data_quality,
+    })
+
   def generateXML(self, filename):
     text = xmltodict.unparse(self.mydict, pretty=True, full_document=False)
     Path('/var/www/html/frontend/metadata').mkdir(parents=False, exist_ok=True)
     f = open(f'/var/www/html/frontend/metadata/{filename}.xml', 'w')
     f.write(text)
     f.close()
+
+# ISO 19139 element order (xmltodict keeps dict order = XML order)
+MD_METADATA_ORDER = [
+  "gmd:fileIdentifier", "gmd:language", "gmd:characterSet", "gmd:parentIdentifier",
+  "gmd:hierarchyLevel", "gmd:hierarchyLevelName", "gmd:contact", "gmd:dateStamp",
+  "gmd:metadataStandardName", "gmd:metadataStandardVersion", "gmd:dataSetURI", "gmd:locale",
+  "gmd:spatialRepresentationInfo", "gmd:referenceSystemInfo", "gmd:metadataExtensionInfo",
+  "gmd:identificationInfo", "gmd:contentInfo", "gmd:distributionInfo", "gmd:dataQualityInfo",
+  "gmd:portrayalCatalogueInfo", "gmd:metadataConstraints", "gmd:applicationSchemaInfo",
+  "gmd:metadataMaintenance", "gmd:series", "gmd:describes", "gmd:propertyType",
+  "gmd:featureType", "gmd:featureAttribute"]
+MD_METADATA_OWNED = {"gmd:fileIdentifier", "gmd:contact", "gmd:dateStamp"}
+
+DATA_IDENTIFICATION_ORDER = [
+  "gmd:citation", "gmd:abstract", "gmd:purpose", "gmd:credit", "gmd:status", "gmd:pointOfContact",
+  "gmd:resourceMaintenance", "gmd:graphicOverview", "gmd:resourceFormat",
+  "gmd:descriptiveKeywords", "gmd:resourceSpecificUsage", "gmd:resourceConstraints",
+  "gmd:aggregationInfo", "gmd:spatialRepresentationType", "gmd:spatialResolution",
+  "gmd:language", "gmd:characterSet", "gmd:topicCategory", "gmd:environmentDescription",
+  "gmd:extent", "gmd:supplementalInformation"]
+DATA_IDENTIFICATION_OWNED = {"gmd:abstract", "gmd:pointOfContact", "gmd:extent"}
+
+CITATION_ORDER = [
+  "gmd:title", "gmd:alternateTitle", "gmd:date", "gmd:edition", "gmd:editionDate",
+  "gmd:identifier", "gmd:citedResponsibleParty", "gmd:presentationForm", "gmd:series",
+  "gmd:otherCitationDetails", "gmd:collectiveTitle", "gmd:ISBN", "gmd:ISSN"]
+
+DISTRIBUTION_ORDER = ["gmd:distributionFormat", "gmd:distributor", "gmd:transferOptions"]
+DISTRIBUTION_OWNED = {"gmd:distributionFormat", "gmd:distributor"}
+
+_MISSING = object()
+
+
+def _as_list(value):
+  if value is None:
+    return []
+  return value if isinstance(value, list) else [value]
+
+
+def _merge(cms, gn, order, owned, special=None):
+  """One element merged: keys in `owned` come from the CMS, keys in
+  `special` from special[key](cms_value, gn_value), any other key from the GN
+  record when it has it (else the CMS template's). Attributes (namespaces...)
+  from both. Keys are written in schema `order`; keys not in it (another
+  schema's elements) keep their place after the known ones."""
+  special = special or {}
+  cms = cms if isinstance(cms, dict) else {}
+  gn = gn if isinstance(gn, dict) else {}
+  result = {}
+  for key, value in gn.items():
+    if key.startswith("@"):
+      result[key] = value
+  for key, value in cms.items():
+    if key.startswith("@") and key not in result:
+      result[key] = value
+  keys = [k for k in order if k in cms or k in gn]
+  keys += [k for k in list(gn) + list(cms)
+           if not k.startswith("@") and k not in order and k not in keys]
+  for key in keys:
+    if key in special:
+      value = special[key](cms.get(key), gn.get(key))
+    elif key in owned:
+      value = cms.get(key, _MISSING)
+    elif key in gn:
+      value = gn[key]
+    else:
+      value = cms.get(key, _MISSING)
+    if value is not _MISSING and value is not None:
+      result[key] = value
+  return result
+
+
+def _single(value):
+  """The first item of a maybe-list element (the CMS writes one)."""
+  items = _as_list(value)
+  return items[0] if items else None
+
+
+def _merge_identification(cms_info, gn_info):
+  cms = (_single(cms_info) or {}).get("gmd:MD_DataIdentification")
+  gn_items = _as_list(gn_info)
+  gn_first = _single(gn_info) or {}
+  gn = gn_first.get("gmd:MD_DataIdentification")
+  if not isinstance(gn, dict):   # e.g. srv:SV_ServiceIdentification: not ours to merge
+    return cms_info
+  merged = _merge(cms, gn, DATA_IDENTIFICATION_ORDER, DATA_IDENTIFICATION_OWNED, {
+    "gmd:citation": _merge_citation,
+    "gmd:descriptiveKeywords": _merge_keywords,
+    "gmd:resourceConstraints": _merge_constraints,
+  })
+  first = dict(gn_first, **{"gmd:MD_DataIdentification": merged})
+  return [first] + gn_items[1:] if len(gn_items) > 1 else first
+
+
+def _merge_citation(cms_value, gn_value):
+  cms = (cms_value or {}).get("gmd:CI_Citation") or {}
+  gn = (gn_value or {}).get("gmd:CI_Citation") or {}
+
+  def dates(cms_dates, gn_dates):
+    # the CMS's creation/publication dates, plus GN's other dates (revision...)
+    own = _as_list(cms_dates)
+    types = {_date_type(d) for d in own}
+    return own + [d for d in _as_list(gn_dates) if _date_type(d) not in types] or None
+
+  def identifier(cms_id, gn_id):
+    # the DOI (written by GN's DOI workflow) beats the CMS's landing page
+    gn_ids = _as_list(gn_id)
+    if any("doi.org/" in xmltodict.unparse({"i": i}).lower() for i in gn_ids if i):
+      return gn_id
+    return cms_id
+
+  merged = _merge(cms, gn, CITATION_ORDER, {"gmd:title"},
+                  {"gmd:date": dates, "gmd:identifier": identifier})
+  return dict(gn_value or {}, **{"gmd:CI_Citation": merged})
+
+
+def _date_type(ci_date):
+  try:
+    return ci_date["gmd:CI_Date"]["gmd:dateType"]["gmd:CI_DateTypeCode"]["@codeListValue"]
+  except (KeyError, TypeError):
+    return None
+
+
+_STANDARD_NAMES_RE = re.compile(r'^[a-z0-9_]+$')
+
+
+def _is_cms_keyword_block(block):
+  """The free-text block the CMS writes: ONE keyword holding the
+  comma-separated standard_name values of the dataset, no thesaurus, no
+  keyword type. Last export's version of it is replaced by the current one,
+  not kept next to it - also when the names have changed since (e.g. fixed
+  to CF names). A block made in the GeoNetwork editor has one keyword per
+  element, so a single keyword is the CMS's when it holds a comma-separated
+  list, or one CF-style name."""
+  keywords = (block or {}).get("gmd:MD_Keywords")
+  if not isinstance(keywords, dict):
+    return False
+  if keywords.get("gmd:thesaurusName") or keywords.get("gmd:type"):
+    return False
+  items = _as_list(keywords.get("gmd:keyword"))
+  if len(items) != 1:
+    return False
+  item = items[0]
+  text = item.get("gco:CharacterString") if isinstance(item, dict) else item
+  if isinstance(text, dict):
+    text = text.get("#text")
+  if text is None:
+    return True
+  if not isinstance(text, str):
+    return False
+  text = text.strip()
+  return not text or "," in text or bool(_STANDARD_NAMES_RE.match(text))
+
+
+def _merge_keywords(cms_value, gn_value):
+  blocks = _as_list(cms_value)
+  for block in _as_list(gn_value):
+    if block and block not in blocks and not _is_cms_keyword_block(block):
+      blocks.append(block)
+  return blocks or None
+
+
+def _merge_constraints(cms_value, gn_value):
+  # the CMS writes the license (and embargo) as MD_LegalConstraints: that
+  # replaces GN's legal constraints, other kinds (security, ...) stay
+  others = [c for c in _as_list(gn_value) if c and "gmd:MD_LegalConstraints" not in c]
+  merged = _as_list(cms_value) + others
+  return merged or None
+
+
+def _merge_distribution(cms_info, gn_info):
+  cms = (cms_info or {}).get("gmd:MD_Distribution") or {}
+  gn_first = _single(gn_info) or {}
+  gn = gn_first.get("gmd:MD_Distribution") or {}
+
+  def transfer(cms_options, gn_options):
+    # the CMS's links, then every GN link with another URL (DOI, project
+    # pages, ...), all in one MD_DigitalTransferOptions
+    onlines = []
+    for block in _as_list(cms_options) + _as_list(gn_options):
+      for options in _as_list((block or {}).get("gmd:MD_DigitalTransferOptions")):
+        for online in _as_list((options or {}).get("gmd:onLine")):
+          if online and online.get("gmd:CI_OnlineResource"):
+            onlines.append(online)
+    seen, kept = set(), []
+    for online in onlines:
+      url = _link_url(online)
+      if url in seen:
+        continue
+      seen.add(url)
+      kept.append({"gmd:onLine": online})
+    return {"gmd:MD_DigitalTransferOptions": kept} if kept else None
+
+  merged = _merge(cms, gn, DISTRIBUTION_ORDER, DISTRIBUTION_OWNED, {"gmd:transferOptions": transfer})
+  return dict(gn_first, **{"gmd:MD_Distribution": merged})
+
+
+def _merge_data_quality(cms_info, gn_info):
+  # the CMS owns the lineage statement (ERDDAP's history) of the first
+  # DQ_DataQuality: GN's other blocks, scope, reports, process steps and
+  # sources stay
+  cms = (_single(cms_info) or {}).get("gmd:DQ_DataQuality") or {}
+  gn_items = [i for i in _as_list(gn_info) if i]
+  if not gn_items:
+    return cms_info
+  first = gn_items[0].get("gmd:DQ_DataQuality")
+  if not isinstance(first, dict):
+    return gn_info
+  first = dict(first)
+  cms_lineage = (cms.get("gmd:lineage") or {}).get("gmd:LI_Lineage") or {}
+  gn_lineage = dict((first.get("gmd:lineage") or {}).get("gmd:LI_Lineage") or {})
+  if "gmd:statement" in cms_lineage:
+    items = [("gmd:statement", cms_lineage["gmd:statement"])]
+    items += [(k, v) for k, v in gn_lineage.items() if k != "gmd:statement"]
+    attrs = [(k, v) for k, v in items if k.startswith("@")]
+    gn_lineage = dict(attrs + [(k, v) for k, v in items if not k.startswith("@")])
+  lineage = dict(first.get("gmd:lineage") or {}, **{"gmd:LI_Lineage": gn_lineage})
+  first = _merge(cms, first, ["gmd:scope", "gmd:report", "gmd:lineage"], set(),
+                 {"gmd:lineage": lambda c, g: lineage})
+  merged = [dict(gn_items[0], **{"gmd:DQ_DataQuality": first})] + gn_items[1:]
+  return merged if len(merged) > 1 else merged[0]
+
+
+def _link_url(online):
+  """Normalized URL of a gmd:onLine fragment, for comparing links."""
+  try:
+    url = online["gmd:CI_OnlineResource"]["gmd:linkage"]["gmd:URL"]
+  except (KeyError, TypeError):
+    return None
+  if isinstance(url, dict):
+    url = url.get("#text")
+  return url.strip().rstrip("/") if isinstance(url, str) else None
