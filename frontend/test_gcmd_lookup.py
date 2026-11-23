@@ -106,3 +106,10 @@ def test_without_geonetwork_the_erddap_list_is_used(monkeypatch):
   gcmd._terms_cache.clear()
   assert gcmd.gcmd_keywords() == ERDDAP_LIST
   assert gcmd.to_geonetwork_path(ERDDAP_LIST[0]) == ERDDAP_LIST[0]
+
+
+def test_topic_standard_names_drop_coordinates_and_flags():
+    names = ["time", "depth", "eastward_sea_water_velocity", "aggregate_quality_flag",
+             "quality control flags", "sea_water_temperature", "quality_flag", "latitude",
+             "longitude", "platform_id", "status_flag"]
+    assert gcmd.topic_standard_names(names) == ["eastward_sea_water_velocity", "sea_water_temperature"]

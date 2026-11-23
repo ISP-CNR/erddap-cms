@@ -791,7 +791,7 @@ def dataset_generate_iso19139():
   # kept as free text rather than lost
   gcmd_missing = [k for k in user_keywords if k not in gcmd_found]
   freetext, seen = [], set()
-  for k in other_keywords + gcmd.split_keywords(get_standard_names_from_info(info)) + gcmd_missing:
+  for k in other_keywords + gcmd.topic_standard_names(gcmd.split_keywords(get_standard_names_from_info(info))) + gcmd_missing:
     if k.lower() not in seen:
       seen.add(k.lower())
       freetext.append(k)

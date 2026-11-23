@@ -88,6 +88,27 @@ def split_keywords(value):
   return [k.strip() for k in value.split(",") if k.strip()]
 
 
+# standard_name values that say where/when/which station a value is, or how
+# good it is, not what the data are about: not useful as keywords
+NOT_TOPIC_STANDARD_NAMES = {
+  "time", "latitude", "longitude", "depth", "altitude", "height",
+  "platform_id", "platform_name", "station_id", "station_name",
+}
+
+
+def topic_standard_names(names):
+  """standard_name values worth exporting as keywords: coordinates, station
+  ids and quality/status flags (time, latitude, depth, platform_id,
+  quality_flag, aggregate_quality_flag, ...) are left out."""
+  result = []
+  for name in names:
+    key = name.strip().lower().replace(" ", "_")
+    if key in NOT_TOPIC_STANDARD_NAMES or key.endswith("_flag") or key.endswith("_flags"):
+      continue
+    result.append(name)
+  return result
+
+
 def gcmd_leaf(keyword):
   """The last level of a GCMD path, which is the label GeoNetwork's thesaurus uses."""
   return keyword.split(">")[-1].strip()
