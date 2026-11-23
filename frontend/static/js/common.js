@@ -108,6 +108,21 @@ $(document).ready(() => {
     });
   })
 
+  // contributor_name / contributor_email on the edit page: one badge per
+  // contributor, saved as a ";"-separated list (edit.js); pasting
+  // "a;b;c" makes three badges
+  $('.select-person-list').each(function(index){
+    new TomSelect(this, {
+      create: true,
+      persist: false,
+      createOnBlur: true,
+      duplicates: true,
+      delimiter: ';',
+      splitOn: /\s*;\s*/,
+      plugins: ['remove_button'],
+    });
+  })
+
   $('.roles-select').each(function(index){
     new TomSelect($(this), {
       create: true,        // allow typing a role not in the list

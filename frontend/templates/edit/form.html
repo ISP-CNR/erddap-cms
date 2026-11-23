@@ -43,12 +43,12 @@
                 {# set on save from the keywords picker (see edit.js) - not user-editable #}
                 <input type="hidden" id="global_keywords_vocabulary" name="keywords_vocabulary" value="{{x['#text']}}">
               {% else %}
-              {% with field_value=x['#text'],
+              {% with field_value=(cf_standard_name_vocabulary if x['@name'] == 'standard_name_vocabulary' else x['#text']),
                       field_id="global_"+x['@name'],
                       field_label=x['@name'],
                       required=x['@name'] in global_required,
 
-                      disabled=x['@name'] in ['sourceUrl','cdm_data_type', 'cdm_timeseries_variables']%}
+                      disabled=x['@name'] in ['sourceUrl','cdm_data_type', 'cdm_timeseries_variables', 'standard_name_vocabulary']%}
                 {% include 'edit/field.html' %}
               {% endwith %}
               {% endif %}
@@ -58,7 +58,9 @@
               {% if z not in atts %}
                   {% with field_id="global_"+z,
                           field_label=z,
-                          required=z%}
+                          required=z,
+                          field_value=(cf_standard_name_vocabulary if z == 'standard_name_vocabulary' else ''),
+                          disabled=(z == 'standard_name_vocabulary')%}
                         {% if z!='cdm_timeseries_variables' or data['dataset']['cdm_data_type']!='Other'%}
                           {% include 'edit/field.html' %}
                         {% endif %}

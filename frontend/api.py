@@ -6,6 +6,7 @@ import multiauth
 from Dataset import Dataset, FORCE_LIST
 from ISO19139 import ISO19139
 import iso_uuid
+import standardnames
 import urllib.parse
 import gcmd
 import units_check
@@ -123,6 +124,14 @@ def save(dataset):
     filecontent, removed_standard_names = clean_standard_names(filecontent, previous_content)
     if removed_standard_names:
         logger.info("dataset %s: removed standard_name not in the CF table: %s", dataset.id, removed_standard_names)
+
+    # standard_name_vocabulary is not user-editable: it names the CF table
+    # the CMS checks standard_name against (standardnames.py)
+    try:
+        filecontent = iso_uuid.set_global_attribute(
+            filecontent, 'standard_name_vocabulary', standardnames.CF_STANDARD_NAME_VOCABULARY)
+    except ValueError:
+        pass   # no global <addAttributes> (*FromErddap)
 
     # metadata_link (the GeoNetwork record URL) is written by the ISO export
     # from datasets.iso_uuid: only admins can change it (see

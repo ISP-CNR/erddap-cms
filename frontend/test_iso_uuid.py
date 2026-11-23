@@ -824,3 +824,25 @@ def test_existing_records_gn_down():
 
 def test_record_page_url():
     assert iso_uuid.record_page_url(GN + "/", REC) == f"{GN}/srv/eng/catalog.search#/metadata/{REC}"
+
+
+def test_set_global_attribute_replaces_or_adds_only_the_global_one():
+    xml = ('<dataset type="EDDTableFromAsciiFiles" datasetID="x">\n'
+           '    <addAttributes>\n'
+           '        <att name="title">T</att>\n'
+           '        <att name="standard_name_vocabulary">CF Standard Name Table v70</att>\n'
+           '    </addAttributes>\n'
+           '    <dataVariable>\n'
+           '        <addAttributes>\n'
+           '            <att name="standard_name_vocabulary">keep</att>\n'
+           '        </addAttributes>\n'
+           '    </dataVariable>\n'
+           '</dataset>\n')
+    out = iso_uuid.set_global_attribute(xml, "standard_name_vocabulary", "CF Standard Name Table v95")
+    assert '<att name="standard_name_vocabulary">CF Standard Name Table v95</att>' in out
+    assert "v70" not in out
+    assert '<att name="standard_name_vocabulary">keep</att>' in out
+    missing = xml.replace('        <att name="standard_name_vocabulary">CF Standard Name Table v70</att>\n', '', 1)
+    out = iso_uuid.set_global_attribute(missing, "standard_name_vocabulary", "CF Standard Name Table v95")
+    assert out.count("CF Standard Name Table v95") == 1
+    assert out.index("v95") < out.index("<dataVariable>")

@@ -155,9 +155,9 @@ def metadata_link_on_save(is_admin, submitted, previous, stored_uuid, geonetwork
     return UNCHANGED, new_uuid, None
 
 
-def set_metadata_link(xml_text, url):
+def set_global_attribute(xml_text, name, value):
     """xml_text (one dataset's XML, as stored by the CMS) with the global
-    attribute metadata_link set to url.
+    attribute `name` set to value.
 
     Edits the text in place rather than re-serializing, so the rest of the
     file (comments, formatting, attribute order) stays exactly as it was.
@@ -165,20 +165,27 @@ def set_metadata_link(xml_text, url):
     first_var = _DATASET_VARIABLE_RE.search(xml_text)
     limit = first_var.start() if first_var else len(xml_text)
     block = _GLOBAL_ADD_RE.search(xml_text, 0, limit)
-    att = f'<att name="metadata_link">{escape(url)}</att>'
+    att = f'<att name="{name}">{escape(value)}</att>'
     if block is None:
         raise ValueError("no global <addAttributes> in the dataset XML")
     if block.group(1) is None:   # <addAttributes/>
         new_block = f"<addAttributes>\n        {att}\n    </addAttributes>"
     else:
         inner = block.group(1)
-        if _METADATA_LINK_RE.search(inner):
-            inner = _METADATA_LINK_RE.sub(lambda m: att, inner, count=1)
+        att_re = re.compile(r'<att\s+name="' + re.escape(name) + r'"\s*(?:/>|>.*?</att\s*>)', re.S)
+        if att_re.search(inner):
+            inner = att_re.sub(lambda m: att, inner, count=1)
         else:
             indent = re.match(r'\s*', inner).group(0) or "\n        "
             inner = indent + att + inner
         new_block = f"<addAttributes>{inner}</addAttributes>"
     return xml_text[:block.start()] + new_block + xml_text[block.end():]
+
+
+def set_metadata_link(xml_text, url):
+    """xml_text with the global attribute metadata_link set to url (see
+    set_global_attribute)."""
+    return set_global_attribute(xml_text, "metadata_link", url)
 
 
 ERDDAP_SERVICES = ("tabledap", "griddap", "info", "files", "wms")

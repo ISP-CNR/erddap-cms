@@ -2,10 +2,10 @@
     {% if required or disabled %}
     <label for="{{field_id}}" class="form-label" id="{{field_id}}_label">{{field_label}} * 
         {% if field_label == "contributor_name" %}
-            <small class="fw-bold text-muted">(If you add multiple contributors, separate their names with ";")</small>
+            <small class="fw-bold text-muted">(one badge per contributor: type a name and press Enter)</small>
             {% endif %}
             {% if field_label == "contributor_email" %}
-            <small class="fw-bold text-muted">(If you add multiple contributors, enter each email address separated by ";")</small>
+            <small class="fw-bold text-muted">(one email per contributor, in the same order as the names)</small>
         {% endif %}
         {% if field_label == "contributor_institution" %}
             <small class="fw-bold text-muted">(select the institute for each contributor)</small>
@@ -80,6 +80,19 @@
                 {% if disabled %} disabled{% endif %}>
             {% for value in kw_gcmd %}
                 <option value="{{ value }}" selected>{{ value }}</option>
+            {% endfor %}
+        </select>
+    {% elif field_id in ["global_contributor_name", "global_contributor_email"] %}
+        {# one badge per contributor; saved as a ";"-separated list, in the
+           same order as contributor_institution #}
+        <select class="select-person-list form-control p-0 m-0" multiple
+                placeholder="{{ 'Type a name and press Enter...' if field_label == 'contributor_name' else 'Type an email and press Enter...' }}"
+                autocomplete="off" id="{{field_id}}" name="{{field_label}}"
+                aria-describedby="{{field_label}}_info"
+                {% if required %} required{% endif %}
+                {% if disabled %} disabled{% endif %}>
+            {% for value in (field_value or '').split(';') if value.strip() %}
+                <option value="{{ value.strip() }}" selected>{{ value.strip() }}</option>
             {% endfor %}
         </select>
     {% elif "institution" in field_label|lower %}

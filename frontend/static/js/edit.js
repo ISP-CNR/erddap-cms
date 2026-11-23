@@ -795,10 +795,16 @@ $(document).ready(() => {
   const contributorName = document.getElementById('global_contributor_name');
   const contributorInstitution = document.getElementById('global_contributor_institution');
 
+  // contributor_name and contributor_email are badge fields (select
+  // multiple), contributor_institution too: count the badges
+  function entryCount(el) {
+    return el.multiple
+      ? Array.from(el.selectedOptions).filter(option => option.value.trim() !== '').length
+      : el.value.split(';').filter(v => v.trim() !== '').length;
+  }
+
   function validateContributorInstitutions() {
-    const nameCount = contributorName.value
-      .split(';')
-      .filter(v => v.trim() !== '').length;
+    const nameCount = entryCount(contributorName);
 
     const institutionCount = contributorInstitution.multiple
       ? Array.from(contributorInstitution.selectedOptions)
@@ -818,13 +824,8 @@ $(document).ready(() => {
   contributorInstitution.addEventListener('change', validateContributorInstitutions);
 
   function validateContributorEmails() {
-    const emailCount = contributorEmail.value
-      .split(';')
-      .filter(v => v.trim() !== '').length;
-
-    const nameCount = contributorName.value
-      .split(';')
-      .filter(v => v.trim() !== '').length;
+    const emailCount = entryCount(contributorEmail);
+    const nameCount = entryCount(contributorName);
 
     const isValid = emailCount === nameCount;
 
@@ -834,8 +835,10 @@ $(document).ready(() => {
         : 'The number of contributor emails must match the number of contributor names.'
     );
 
-    contributorEmail.classList.toggle('is-valid', isValid);
-    contributorEmail.classList.toggle('is-invalid', !isValid);
+    // a badge field hides the select: mark its TomSelect box instead
+    const shown = contributorEmail.tomselect ? contributorEmail.tomselect.wrapper : contributorEmail;
+    shown.classList.toggle('is-valid', isValid);
+    shown.classList.toggle('is-invalid', !isValid);
   }
 
   contributorEmail.addEventListener('change', validateContributorEmails);

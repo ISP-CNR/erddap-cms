@@ -215,7 +215,7 @@ def edit(dataset):
     gcmd_suggestions = gcmd.suggest_from_standard_names(names)
 
 
-    return render_template('edit.html', data=data, standard_names=CF_STANDARD_NAME_OPTIONS, gcmd_suggestions=gcmd_suggestions, split_gcmd_keywords=gcmd.split_gcmd, back_path=back_path, dashboard_url=DASHBOARD_URL)
+    return render_template('edit.html', data=data, standard_names=CF_STANDARD_NAME_OPTIONS, cf_standard_name_vocabulary=standardnames.CF_STANDARD_NAME_VOCABULARY, gcmd_suggestions=gcmd_suggestions, split_gcmd_keywords=gcmd.split_gcmd, back_path=back_path, dashboard_url=DASHBOARD_URL)
 
 @app.route(f"{URL_PATH}/guide")
 @multiauth.login_required
