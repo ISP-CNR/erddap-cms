@@ -409,11 +409,11 @@ function validateURL(input){
   setValidity(input, isInputValid);
 }
 
-function downloadISOMetadata(button, confirmNewRecord = false){
+function downloadISOMetadata(button){
 
 let datasetFilename = button.getAttribute('data-bs-dataset-filename');
 
-const data = {"datasetFilename": datasetFilename, "confirmNewRecord": confirmNewRecord};
+const data = {"datasetFilename": datasetFilename};
 
 fetch(`${URL_PATH}/api/dataset/iso19139`, {
   method: 'POST',
@@ -432,14 +432,6 @@ fetch(`${URL_PATH}/api/dataset/iso19139`, {
       body = await response.json();
     } catch (e) {
       // not JSON (e.g. a 500 HTML page): keep the generic message
-    }
-    // the dataset is only in GeoNetwork records shared with other datasets:
-    // exporting creates its own record, ask first
-    if (body && body.confirm) {
-      if (window.confirm(body.confirm)) {
-        downloadISOMetadata(button, true);
-      }
-      return null;
     }
     if (body && body.error) {
       message = body.error;

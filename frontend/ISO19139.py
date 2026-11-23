@@ -219,15 +219,15 @@ class ISO19139:
     if "gmd:transferOptions" not in self.mydict["gmd:MD_Metadata"]["gmd:distributionInfo"]["gmd:MD_Distribution"].keys():
       self.mydict["gmd:MD_Metadata"]["gmd:distributionInfo"]["gmd:MD_Distribution"].update({"gmd:transferOptions": {"gmd:MD_DigitalTransferOptions" : [] }})
     
+    resource = {
+      "gmd:linkage" : { "gmd:URL" : link },
+      "gmd:protocol" : { "gco:CharacterString" : protocol },
+      "gmd:name" : { "gco:CharacterString" :  name },
+    }
+    if description is not None:
+      resource["gmd:description"] = { "gco:CharacterString" :  description }
     self.mydict["gmd:MD_Metadata"]["gmd:distributionInfo"]["gmd:MD_Distribution"]["gmd:transferOptions"]["gmd:MD_DigitalTransferOptions"].append({
-      "gmd:onLine" : {
-        "gmd:CI_OnlineResource" : {
-          "gmd:linkage" : { "gmd:URL" : link },
-          "gmd:protocol" : { "gco:CharacterString" : protocol },
-          "gmd:name" : { "gco:CharacterString" :  name },
-          "gmd:description" : { "gco:CharacterString" :  description }
-        }
-      }
+      "gmd:onLine" : { "gmd:CI_OnlineResource" : resource }
     })
 
   def keywords(self, freetext, gcmd_concepts):
@@ -268,6 +268,26 @@ class ISO19139:
       blocks.append({"gmd:MD_Keywords": {"gmd:keyword": {"@gco:nilReason": "missing", "gco:CharacterString": None}}})
     self.mydict["gmd:MD_Metadata"]["gmd:identificationInfo"]["gmd:MD_DataIdentification"]["gmd:descriptiveKeywords"] = blocks
 
+
+  def add_dois(self, value):
+    """DOIs the dataset already has elsewhere (Zenodo, PANGAEA, ...), from
+    the ERDDAP attribute `doi` (one or more, ';'-separated): each becomes a
+    DOI link and a citation identifier, the way GeoNetwork's own DOI
+    workflow writes them, so the record shows that the data already have a
+    DOI (and nobody asks GeoNetwork for a second one)."""
+    dois = parse_dois(value)
+    if not dois:
+      return []
+    citation = self.mydict["gmd:MD_Metadata"]["gmd:identificationInfo"]["gmd:MD_DataIdentification"] \
+      ["gmd:citation"]["gmd:CI_Citation"]
+    identifiers = _as_list(citation.get("gmd:identifier"))
+    for doi in dois:
+      url = f"https://doi.org/{doi}"
+      self.add_link(url, "DOI", "Digital Object Identifier (DOI)", None)
+      identifiers.append({"gmd:MD_Identifier": {"gmd:code": {
+        "gmx:Anchor": {"@xlink:href": url, "#text": doi}}}})
+    citation["gmd:identifier"] = identifiers
+    return dois
 
   def exported_keywords(self):
     """The keywords this export writes, by block kind (see _keyword_key):
@@ -423,15 +443,56 @@ def _merge_citation(cms_value, gn_value):
     return own + [d for d in _as_list(gn_dates) if _date_type(d) not in types] or None
 
   def identifier(cms_id, gn_id):
-    # the DOI (written by GN's DOI workflow) beats the CMS's landing page
-    gn_ids = _as_list(gn_id)
-    if any("doi.org/" in xmltodict.unparse({"i": i}).lower() for i in gn_ids if i):
-      return gn_id
-    return cms_id
+    # the CMS's identifiers (record page, DOIs written in ERDDAP) plus GN's
+    # others (the DOI registered by GN's DOI workflow, ...), no doubles
+    result, seen = [], set()
+    for item in _as_list(cms_id) + _as_list(gn_id):
+      key = _identifier_key(item)
+      if item and key not in seen:
+        seen.add(key)
+        result.append(item)
+    return (result if len(result) > 1 else result[0]) if result else None
 
   merged = _merge(cms, gn, CITATION_ORDER, {"gmd:title"},
                   {"gmd:date": dates, "gmd:identifier": identifier})
   return dict(gn_value or {}, **{"gmd:CI_Citation": merged})
+
+
+_DOI_RE = re.compile(r'(10\.\d{4,9}/\S+)', re.I)
+
+
+def parse_dois(value):
+    """'10.5281/zenodo.1', 'https://doi.org/10.5281/zenodo.1', 'doi:10...',
+    several separated by ';' or spaces -> ['10.5281/zenodo.1', ...]"""
+    if not isinstance(value, str):
+      return []
+    dois = []
+    for part in re.split(r'[;\s]+', value):
+      match = _DOI_RE.search(part)
+      if match:
+        doi = match.group(1).rstrip('.,)')
+        if doi.lower() not in [d.lower() for d in dois]:
+          dois.append(doi)
+    return dois
+
+
+def _identifier_key(item):
+    """What an identifier identifies: its code (text or link), normalized;
+    a DOI counts the same as https://doi.org/<DOI>."""
+    try:
+      code = item["gmd:MD_Identifier"]["gmd:code"]
+    except (KeyError, TypeError):
+      return repr(item)
+    anchor = code.get("gmx:Anchor") if isinstance(code, dict) else None
+    if isinstance(anchor, dict):
+      text = anchor.get("@xlink:href") or anchor.get("#text")
+    else:
+      text = code.get("gco:CharacterString") if isinstance(code, dict) else code
+    if not isinstance(text, str):
+      return repr(item)
+    text = text.strip().rstrip("/").lower()
+    dois = parse_dois(text)
+    return f"doi:{dois[0].lower()}" if dois and "doi" in text else text
 
 
 def _date_type(ci_date):

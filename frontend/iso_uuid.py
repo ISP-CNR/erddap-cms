@@ -413,3 +413,79 @@ def resolve_iso_uuid(stored_uuid, lookup, confirm_new=False):
     if getattr(found, "shared", None) and not confirm_new:
         raise SharedRecordOnly(list(found.shared))
     return str(uuid.uuid4()), True
+
+
+def plan_dataset(stored_uuid, link_value, geonetwork_url, lookup):
+    """What iso_uuid_backfill.py does for one existing dataset.
+
+    stored_uuid: datasets.iso_uuid; link_value: the dataset's metadata_link;
+    lookup: find_gn_records bound to the dataset. Returns a dict with
+    "status" and, when the dataset can be linked now, "uuid":
+    - linked: already in the CMS database, nothing to do
+    - metadata_link: an admin set metadata_link to a record of this GN -> link it
+    - found: exactly one record of its own on GN -> link it
+    - shared: only records shared with other datasets ("shared": [(uuid, title)])
+      -> nothing now, its own record is made at the first export
+    - none: no GN record links the dataset -> new record at the first export
+    - ambiguous: several records of its own ("records": [...]) -> pick by hand
+    - error: GeoNetwork could not be searched ("error": text)"""
+    if stored_uuid:
+        return {"status": "linked", "uuid": stored_uuid}
+    link_uuid = uuid_from_metadata_link(link_value, geonetwork_url)
+    if link_uuid:
+        return {"status": "metadata_link", "uuid": link_uuid}
+    try:
+        found = lookup()
+    except GeoNetworkUnavailable as e:
+        return {"status": "error", "error": str(e)}
+    if len(found) == 1:
+        return {"status": "found", "uuid": found[0]}
+    if len(found) > 1:
+        return {"status": "ambiguous", "records": list(found)}
+    shared = list(getattr(found, "shared", ()) or ())
+    if shared:
+        return {"status": "shared", "shared": shared}
+    return {"status": "none"}
+
+
+def find_title_candidates(geonetwork_url, title, erddap_base_url=None, dataset_id=None,
+                          size=3, timeout=20):
+    """GN records with a title like `title`: suggestions for a dataset no
+    record links to (records written by hand, without the ERDDAP link). Only
+    shown to the admin, never linked automatically. With erddap_base_url,
+    records linking another ERDDAP dataset of this server are left out (they
+    are that dataset's records). [(uuid, title)]"""
+    if not isinstance(title, str) or not title.strip():
+        return []
+    query = {
+        "size": size * 4 if erddap_base_url else size,
+        "_source": ["uuid", "resourceTitleObject", "link"],
+        "query": {"bool": {
+            "must": [{"match": {"resourceTitleObject.default": {
+                "query": title, "minimum_should_match": "60%"}}}],
+            "filter": [{"term": {"isTemplate": "n"}}],
+        }},
+    }
+    try:
+        response = requests.post(
+            f"{geonetwork_url.rstrip('/')}/srv/api/search/records/_search",
+            json=query, headers={"Accept": "application/json"}, timeout=timeout)
+        response.raise_for_status()
+        hits = response.json()["hits"]["hits"]
+    except (requests.RequestException, ValueError, KeyError) as e:
+        raise GeoNetworkUnavailable(str(e)) from e
+    result = []
+    for hit in hits:
+        source = hit.get("_source") or {}
+        record_title = (source.get("resourceTitleObject") or {}).get("default") or ""
+        if not source.get("uuid"):
+            continue
+        if erddap_base_url:
+            urls = [((l or {}).get("urlObject") or {}).get("default") for l in _as_list(source.get("link"))]
+            others = {linked_dataset_id(u, erddap_base_url, ("tabledap", "griddap")) for u in urls if u}
+            others.discard(None)
+            others.discard(dataset_id)
+            if others:
+                continue
+        result.append((source["uuid"], record_title))
+    return result[:size]

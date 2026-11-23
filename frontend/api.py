@@ -596,24 +596,18 @@ def dataset_generate_iso19139():
     current_link = ""
   link_uuid = iso_uuid.uuid_from_metadata_link(current_link, geonetwork_url)
   db_uuid = multiauth.get_dataset_iso_uuid(dataset.id)
+  # a dataset not linked yet (see iso_uuid_backfill.py) whose record is on GN
+  # is linked to it here, instead of getting a duplicate
+  lookup_result = {}
+  def lookup():
+    lookup_result["found"] = iso_uuid.find_gn_records(geonetwork_url, ERDDAP_BASE_URL, dataset.id,
+                                                      attribute('infoUrl'), attribute('title'))
+    return lookup_result["found"]
   try:
-    record_uuid, is_new = iso_uuid.resolve_iso_uuid(
-      db_uuid or link_uuid,
-      lambda: iso_uuid.find_gn_records(geonetwork_url, ERDDAP_BASE_URL, dataset.id,
-                                       attribute('infoUrl'), attribute('title')),
-      confirm_new=bool(request.json.get('confirmNewRecord')),
-    )
-  except iso_uuid.SharedRecordOnly as e:
-    # one ERDDAP dataset = one GN record: the dataset gets its own record,
-    # the shared one (paper, project, mooring...) stays as it is. Nothing is
-    # saved until the user confirms (index.js asks and sends confirmNewRecord)
-    shared = "\n".join(f"- {title} ({uuid})" for uuid, title in e.shared)
-    return { "confirm" : "This dataset is not described by a GeoNetwork record of its own, "
-             "only by record(s) shared with other datasets:\n" + shared + "\n\n"
-             "Continue to create a NEW record for this dataset alone (the shared record "
-             "is not changed; you can link the two in GeoNetwork). If the dataset already "
-             "has its own record that isn't public, cancel and ask an admin to set the "
-             "dataset attribute metadata_link to that record's URL." }, 409
+    # one ERDDAP dataset = one GN record: a dataset only described by records
+    # shared with other datasets (paper, project, mooring...) gets its own
+    # record, the notice below says so
+    record_uuid, is_new = iso_uuid.resolve_iso_uuid(db_uuid or link_uuid, lookup, confirm_new=True)
   except iso_uuid.AmbiguousRecord as e:
     return { "error" : "Several GeoNetwork records link to this dataset ("
              + ", ".join(e.uuids) + "). An admin has to set the dataset attribute metadata_link to "
@@ -675,6 +669,12 @@ def dataset_generate_iso19139():
     notice = (f"This creates a new GeoNetwork record ({record_uuid}): import it leaving "
               "\"Record identifier processing\" on \"None\". Later exports of this "
               "dataset will update that same record.")
+  shared = getattr(lookup_result.get("found"), "shared", None)
+  if shared and is_new and not gn_extras["exists"]:
+    notice += (" This dataset was only described by GeoNetwork record(s) shared with other "
+               "datasets (" + ", ".join(f"{title or '?'} {uuid}" for uuid, title in shared) +
+               "): it gets its own record, the shared one is not changed - you can link the "
+               "two in GeoNetwork.")
   notice += link_note
 
   iso_metadata = ISO19139(record_uuid)
@@ -737,6 +737,8 @@ def dataset_generate_iso19139():
   iso_metadata.drop_unused_contributor_poc()
 
   iso_metadata.add_link(iso_metadata.link, Protocol.webaddress.value, "Landing page", "Metadata landing page")
+  # DOIs the data already have elsewhere (Zenodo, ...), written in ERDDAP
+  iso_metadata.add_dois(attribute('doi'))
   iso_metadata.add_link(dataset.link, Protocol.opendap.value, "OPeNDAP URL", "Link to OPeNDAP URL")
   iso_metadata.add_link(dataset.link+".csv", Protocol.download.value, "Direct download", "Download a CSV version")
   iso_metadata.add_link(dataset.link+".nc", Protocol.download.value, "Direct download", "Download a NetCDF version")

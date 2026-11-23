@@ -354,8 +354,9 @@ class TestKeepFromExistingRecord:
     def test_doi_citation_identifier_kept(self):
         citation = self.export()["gmd:identificationInfo"]["gmd:MD_DataIdentification"][
             "gmd:citation"]["gmd:CI_Citation"]
-        code = citation["gmd:identifier"]["gmd:MD_Identifier"]["gmd:code"]
-        assert code["gmx:Anchor"]["@xlink:href"] == f"https://doi.org/10.71761/{REC}"
+        # record page (CMS) + the DOI registered by GN, as GN's DOI workflow writes them
+        keys = [iso_module._identifier_key(i) for i in citation["gmd:identifier"]]
+        assert keys == [f"{GN}/srv/api/records/{REC}".lower(), f"doi:10.71761/{REC}"]
 
     def test_landing_page_identifier_without_doi(self):
         m = iso_module.ISO19139(REC)
@@ -707,3 +708,87 @@ def test_exported_keywords():
     m.keywords(["air_temperature", "Ny-Alesund"], [("HUMIDITY", "https://gcmd/humidity")])
     assert m.exported_keywords() == {"|": ["air_temperature", "Ny-Alesund"],
                                      "gcmd - science keywords|theme": ["HUMIDITY"]}
+
+
+# --- backfill planning (iso_uuid_backfill.py) ---------------------------------
+
+def _found(uuids, shared=()):
+    f = iso_uuid.Found(uuids)
+    f.shared = list(shared)
+    return f
+
+
+@pytest.mark.parametrize("stored, link, found, status", [
+    (REC, "", None, "linked"),
+    (None, f"{GN}/srv/api/records/{REC}", None, "metadata_link"),
+    (None, "", _found([REC]), "found"),
+    (None, "", _found([]), "none"),
+    (None, "", _found([], [(REC, "ORCA")]), "shared"),
+    (None, "", _found([REC, OTHER]), "ambiguous"),
+    (None, "https://other.org/x", _found([]), "none"),   # foreign link: searched anyway
+])
+def test_plan_dataset(stored, link, found, status):
+    def lookup():
+        assert found is not None, "lookup must not run"
+        return found
+    plan = iso_uuid.plan_dataset(stored, link, GN, lookup)
+    assert plan["status"] == status
+    if status in ("linked", "metadata_link", "found"):
+        assert plan["uuid"] == REC
+
+
+def test_plan_dataset_gn_down():
+    def lookup():
+        raise iso_uuid.GeoNetworkUnavailable("timeout")
+    assert iso_uuid.plan_dataset(None, "", GN, lookup) == {"status": "error", "error": "timeout"}
+
+
+def test_find_title_candidates():
+    hits = [{"_source": {"uuid": REC, "resourceTitleObject": {"default": "CCT soil"}}}]
+    with fake_gn(hits) as post:
+        assert iso_uuid.find_title_candidates(GN, "Climate Change Tower Soil") == [(REC, "CCT soil")]
+    assert "resourceTitleObject.default" in str(post.call_args)
+    assert iso_uuid.find_title_candidates(GN, "") == []
+
+
+# --- DOIs written in ERDDAP (attribute doi) -----------------------------------
+
+@pytest.mark.parametrize("value, expected", [
+    ("https://doi.org/10.5281/zenodo.17514536", ["10.5281/zenodo.17514536"]),
+    ("10.5281/zenodo.7473396", ["10.5281/zenodo.7473396"]),
+    ("https://doi.org/10.5281/zenodo.7311090;https://doi.org/10.5281/zenodo.10604970",
+     ["10.5281/zenodo.7311090", "10.5281/zenodo.10604970"]),
+    ("doi:10.1594/PANGAEA.123", ["10.1594/PANGAEA.123"]),
+    ("", []), (None, []), ("not a doi", []),
+])
+def test_parse_dois(value, expected):
+    assert iso_module.parse_dois(value) == expected
+
+
+def test_erddap_doi_link_and_identifier():
+    m = iso_module.ISO19139(REC)
+    m.add_link(m.link, "WWW:LINK-1.0-http--link", "Landing page", "x")
+    m.add_dois("https://doi.org/10.5281/zenodo.17514536")
+    md = m.mydict["gmd:MD_Metadata"]
+    ids = md["gmd:identificationInfo"]["gmd:MD_DataIdentification"]["gmd:citation"]["gmd:CI_Citation"]["gmd:identifier"]
+    assert [iso_module._identifier_key(i) for i in ids][-1] == "doi:10.5281/zenodo.17514536"
+    links = md["gmd:distributionInfo"]["gmd:MD_Distribution"]["gmd:transferOptions"]["gmd:MD_DigitalTransferOptions"]
+    assert iso_module._link_url(links[-1]["gmd:onLine"]) == "https://doi.org/10.5281/zenodo.17514536"
+    xmltodict.unparse(m.mydict)
+
+
+def test_erddap_doi_merged_with_gn_record_no_doubles():
+    with fake_record():
+        extras = iso_uuid.gn_record_extras(GN, REC)
+    m = iso_module.ISO19139(REC)
+    m.add_link(m.link, "WWW:LINK-1.0-http--link", "Landing page", "x")
+    m.add_dois("10.5281/zenodo.1")
+    m.keep_from_existing_record(extras)
+    md = xmltodict.parse(xmltodict.unparse(m.mydict))["gmd:MD_Metadata"]
+    ids = md["gmd:identificationInfo"]["gmd:MD_DataIdentification"]["gmd:citation"]["gmd:CI_Citation"]["gmd:identifier"]
+    keys = [iso_module._identifier_key(i) for i in ids]
+    assert keys == [f"{GN}/srv/api/records/{REC}".lower(), "doi:10.5281/zenodo.1", f"doi:10.71761/{REC}"]
+    options = md["gmd:distributionInfo"]["gmd:MD_Distribution"]["gmd:transferOptions"]["gmd:MD_DigitalTransferOptions"]
+    urls = [iso_module._link_url(o["gmd:onLine"]) for o in options]
+    assert len(urls) == len(set(urls))
+    assert "https://doi.org/10.5281/zenodo.1" in urls and f"https://doi.org/10.71761/{REC}" in urls
