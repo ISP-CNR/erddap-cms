@@ -546,12 +546,13 @@ class TestMergeWithCuratedRecord:
                        ("revision", "2026-05-05")]
 
     def test_old_cms_keyword_block_replaced_hand_block_kept(self):
+        # old comma-separated CMS block dropped; the CMS free keywords join the
+        # free block written by hand in GN (same kind: no thesaurus, no type)
         blocks = self.ident()["gmd:descriptiveKeywords"]
-        texts = [str(b) for b in blocks]
-        assert len(blocks) == 2
-        assert "wind_speed" in texts[0]
-        assert "relative_humidity" not in "".join(texts)
-        assert "Svalbard" in texts[1]
+        blocks = blocks if isinstance(blocks, list) else [blocks]
+        assert len(blocks) == 1
+        labels = [iso_module._keyword_label(k) for k in iso_module._keyword_items(blocks[0])]
+        assert labels == ["Ny-Alesund", "Svalbard", "air_temperature", "wind_speed"]
 
     def test_lineage_statement_replaced_process_steps_kept(self):
         lineage = self.export()["gmd:dataQualityInfo"]["gmd:DQ_DataQuality"]["gmd:lineage"]["gmd:LI_Lineage"]
@@ -634,3 +635,75 @@ def test_remove_metadata_link():
     with_link = iso_uuid.set_metadata_link(XML, LINK)
     assert iso_uuid.remove_metadata_link(with_link) == XML
     assert iso_uuid.remove_metadata_link(XML) == XML
+
+
+# --- keywords: GN - previous CMS export + this export, by block kind ---------
+
+def kw_block(labels, thesaurus=None, kind=None):
+    block = {"gmd:keyword": [{"gco:CharacterString": l} for l in labels]}
+    if kind:
+        block["gmd:type"] = {"gmd:MD_KeywordTypeCode": {"@codeList": "x", "@codeListValue": kind}}
+    if thesaurus:
+        block["gmd:thesaurusName"] = {"gmd:CI_Citation": {"gmd:title": {"gco:CharacterString": thesaurus}}}
+    return {"gmd:MD_Keywords": block}
+
+
+GCMD = "GCMD - Science Keywords"
+
+
+def labels_by_kind(blocks):
+    blocks = blocks if isinstance(blocks, list) else [blocks]
+    return {iso_module._keyword_key(b): [iso_module._keyword_label(k) for k in iso_module._keyword_items(b)]
+            for b in blocks}
+
+
+def test_keywords_example_gcmd():
+    gn = [kw_block(["HUMIDITY", "AIR TEMPERATURE", "SNOW DEPTH"], GCMD, "theme"),
+          kw_block(["IADC_ID_818"], "IADC ID", "theme"),
+          kw_block(["SVALBARD AND JAN MAYEN"], "GCMD - Locations", "place")]
+    cms = [kw_block(["air_temperature"]), kw_block(["HUMIDITY", "WIND SPEED"], GCMD, "theme")]
+    previous = {"gcmd - science keywords|theme": ["HUMIDITY", "AIR TEMPERATURE"],
+                "|": ["air_temperature"]}
+    got = labels_by_kind(iso_module._merge_keywords(cms, gn, previous))
+    assert got == {
+        "|": ["air_temperature"],                                          # new kind: first
+        "gcmd - science keywords|theme": ["SNOW DEPTH", "HUMIDITY", "WIND SPEED"],
+        "iadc id|theme": ["IADC_ID_818"],
+        "gcmd - locations|place": ["SVALBARD AND JAN MAYEN"],
+    }
+
+
+def test_keywords_second_export_is_stable():
+    cms = [kw_block(["air_temperature"]), kw_block(["HUMIDITY"], GCMD, "theme")]
+    gn = [kw_block(["SNOW DEPTH"], GCMD, "theme")]
+    first = iso_module._merge_keywords(cms, gn, None)
+    previous = {"|": ["air_temperature"], "gcmd - science keywords|theme": ["HUMIDITY"]}
+    second = iso_module._merge_keywords(cms, first, previous)
+    assert labels_by_kind(second) == labels_by_kind(first) == {
+        "|": ["air_temperature"], "gcmd - science keywords|theme": ["SNOW DEPTH", "HUMIDITY"]}
+
+
+def test_keywords_removed_from_erddap_disappear_block_dropped_when_empty():
+    gn = [kw_block(["old_name"]), kw_block(["OLD GCMD"], GCMD, "theme")]
+    previous = {"|": ["old_name"], "gcmd - science keywords|theme": ["OLD GCMD"]}
+    cms = [kw_block(["new_name"])]
+    assert labels_by_kind(iso_module._merge_keywords(cms, gn, previous)) == {"|": ["new_name"]}
+
+
+def test_keywords_free_place_block_not_mixed_with_cms_free_block():
+    gn = [kw_block(["Ny-Alesund"], kind="place")]
+    got = labels_by_kind(iso_module._merge_keywords([kw_block(["air_temperature"])], gn, {}))
+    assert got == {"|": ["air_temperature"], "|place": ["Ny-Alesund"]}
+
+
+def test_keywords_case_insensitive_no_doubles():
+    gn = [kw_block(["Humidity"], GCMD, "theme")]
+    got = labels_by_kind(iso_module._merge_keywords([kw_block(["HUMIDITY"], GCMD, "theme")], gn, {}))
+    assert got == {"gcmd - science keywords|theme": ["Humidity"]}
+
+
+def test_exported_keywords():
+    m = iso_module.ISO19139(REC)
+    m.keywords(["air_temperature", "Ny-Alesund"], [("HUMIDITY", "https://gcmd/humidity")])
+    assert m.exported_keywords() == {"|": ["air_temperature", "Ny-Alesund"],
+                                     "gcmd - science keywords|theme": ["HUMIDITY"]}

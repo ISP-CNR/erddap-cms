@@ -781,9 +781,11 @@ def dataset_generate_iso19139():
       freetext.append(k)
   gcmd_concepts = list(dict.fromkeys(gcmd_found[k] for k in user_keywords if k in gcmd_found))
   iso_metadata.keywords(freetext, gcmd_concepts)
-  iso_metadata.keep_from_existing_record(gn_extras)
-  
+  exported_keywords = iso_metadata.exported_keywords()
+  iso_metadata.keep_from_existing_record(gn_extras, multiauth.get_dataset_iso_keywords(dataset.id))
+
   iso_metadata.generateXML(dataset.id)
+  multiauth.set_dataset_iso_keywords(dataset.id, exported_keywords)
 
   response = send_from_directory("/var/www/html/frontend/metadata", f"{dataset.id}.xml", as_attachment=True)
   # header values must be latin-1: percent-encode, index.js decodes it

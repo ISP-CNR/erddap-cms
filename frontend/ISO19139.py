@@ -269,7 +269,21 @@ class ISO19139:
     self.mydict["gmd:MD_Metadata"]["gmd:identificationInfo"]["gmd:MD_DataIdentification"]["gmd:descriptiveKeywords"] = blocks
 
 
-  def keep_from_existing_record(self, extras):
+  def exported_keywords(self):
+    """The keywords this export writes, by block kind (see _keyword_key):
+    saved by the CMS after the export, so the next one knows which keywords
+    of the GN record came from the CMS and which were added in GeoNetwork."""
+    blocks = self.mydict["gmd:MD_Metadata"]["gmd:identificationInfo"]["gmd:MD_DataIdentification"] \
+      .get("gmd:descriptiveKeywords")
+    exported = {}
+    for block in _as_list(blocks):
+      labels = [_keyword_label(k) for k in _keyword_items(block)]
+      labels = [l for l in labels if l]
+      if labels:
+        exported.setdefault(_keyword_key(block), []).extend(labels)
+    return exported
+
+  def keep_from_existing_record(self, extras, previous_keywords=None):
     """Merge the CMS export into the existing GeoNetwork record (see
     iso_uuid.gn_record_extras): an overwrite import replaces the whole
     record, so whatever the CMS doesn't fill itself must be in this file.
@@ -284,13 +298,16 @@ class ISO19139:
     associations, parent record, status, maintenance, other citation dates
     and responsible parties, other dataQualityInfo blocks, any element the CMS
     template doesn't have. Template defaults (language, status, spatial
-    resolution, ...) are used only when the GN record has none."""
+    resolution, ...) are used only when the GN record has none.
+
+    previous_keywords: exported_keywords() of the previous export (None if
+    unknown), see _merge_keywords()."""
     gn = extras.get("record")
     if not gn:
       return
     cms = self.mydict["gmd:MD_Metadata"]
     self.mydict["gmd:MD_Metadata"] = _merge(cms, gn, MD_METADATA_ORDER, MD_METADATA_OWNED, {
-      "gmd:identificationInfo": _merge_identification,
+      "gmd:identificationInfo": lambda c, g: _merge_identification(c, g, previous_keywords),
       "gmd:distributionInfo": _merge_distribution,
       "gmd:dataQualityInfo": _merge_data_quality,
     })
@@ -379,7 +396,7 @@ def _single(value):
   return items[0] if items else None
 
 
-def _merge_identification(cms_info, gn_info):
+def _merge_identification(cms_info, gn_info, previous_keywords=None):
   cms = (_single(cms_info) or {}).get("gmd:MD_DataIdentification")
   gn_items = _as_list(gn_info)
   gn_first = _single(gn_info) or {}
@@ -388,7 +405,7 @@ def _merge_identification(cms_info, gn_info):
     return cms_info
   merged = _merge(cms, gn, DATA_IDENTIFICATION_ORDER, DATA_IDENTIFICATION_OWNED, {
     "gmd:citation": _merge_citation,
-    "gmd:descriptiveKeywords": _merge_keywords,
+    "gmd:descriptiveKeywords": lambda c, g: _merge_keywords(c, g, previous_keywords),
     "gmd:resourceConstraints": _merge_constraints,
   })
   first = dict(gn_first, **{"gmd:MD_DataIdentification": merged})
@@ -455,12 +472,97 @@ def _is_cms_keyword_block(block):
   return not text or "," in text or bool(_STANDARD_NAMES_RE.match(text))
 
 
-def _merge_keywords(cms_value, gn_value):
-  blocks = _as_list(cms_value)
+def _keyword_items(block):
+  keywords = (block or {}).get("gmd:MD_Keywords")
+  return _as_list(keywords.get("gmd:keyword")) if isinstance(keywords, dict) else []
+
+
+def _keyword_label(item):
+  """Text of a gmd:keyword (gco:CharacterString or gmx:Anchor)."""
+  if not isinstance(item, dict):
+    return item.strip() if isinstance(item, str) else None
+  for key in ("gco:CharacterString", "gmx:Anchor"):
+    value = item.get(key)
+    if isinstance(value, dict):
+      value = value.get("#text")
+    if isinstance(value, str) and value.strip():
+      return value.strip()
+  return None
+
+
+def _text(value):
+  if isinstance(value, dict):
+    value = value.get("gco:CharacterString") or value.get("gmx:Anchor")
+    if isinstance(value, dict):
+      value = value.get("#text")
+  return value.strip() if isinstance(value, str) else ""
+
+
+def _keyword_key(block):
+  """Which kind of keyword block this is: thesaurus title + keyword type,
+  e.g. "gcmd - science keywords|theme", or "|" for free text without type.
+  Blocks of the same kind are merged keyword by keyword."""
+  keywords = (block or {}).get("gmd:MD_Keywords") or {}
+  if not isinstance(keywords, dict):
+    return "|"
+  citation = ((keywords.get("gmd:thesaurusName") or {}).get("gmd:CI_Citation") or {}) \
+    if isinstance(keywords.get("gmd:thesaurusName"), dict) else {}
+  title = _text(citation.get("gmd:title")).lower()
+  code = keywords.get("gmd:type") or {}
+  code = (code.get("gmd:MD_KeywordTypeCode") or {}) if isinstance(code, dict) else {}
+  kind = code.get("@codeListValue", "") if isinstance(code, dict) else ""
+  return f"{title}|{kind}"
+
+
+def _merge_keywords(cms_value, gn_value, previous_keywords=None):
+  """GN's keyword blocks with the CMS's keywords merged in, by block kind
+  (same thesaurus and type):
+
+      result = GN keywords - keywords of the previous CMS export + this export
+
+  so keywords added in GeoNetwork stay, keywords removed from ERDDAP go,
+  nothing is doubled, and a GN block of the same kind (e.g. the GCMD Science
+  Keywords someone completed in GN) gets the CMS's keywords instead of a
+  second GCMD block next to it. A block left empty is dropped.
+
+  previous_keywords None (record never exported with this CMS version):
+  the old free-text block of the CMS (one comma-separated keyword) is
+  recognised by its shape and replaced; everything else is kept."""
+  cms_blocks = [b for b in _as_list(cms_value) if b]
+  previous = {k: {l.lower() for l in v} for k, v in (previous_keywords or {}).items()}
+  result = []
   for block in _as_list(gn_value):
-    if block and block not in blocks and not _is_cms_keyword_block(block):
-      blocks.append(block)
-  return blocks or None
+    if not block:
+      continue
+    if previous_keywords is None and _is_cms_keyword_block(block):
+      continue
+    gone = previous.get(_keyword_key(block), set())
+    if gone:
+      items = [k for k in _keyword_items(block) if (_keyword_label(k) or "").lower() not in gone]
+      if not items:
+        continue
+      block = dict(block, **{"gmd:MD_Keywords": dict(block["gmd:MD_Keywords"], **{"gmd:keyword": items})})
+    result.append(block)
+  new_blocks = []   # CMS blocks of a kind GN doesn't have: they go first
+  for cms_block in cms_blocks:
+    items = [k for k in _keyword_items(cms_block) if _keyword_label(k)]
+    if not items:   # the template's empty block: only when there is nothing else
+      continue
+    key = _keyword_key(cms_block)
+    target = next((i for i, b in enumerate(result) if _keyword_key(b) == key), None)
+    if target is None:
+      new_blocks.append(cms_block)
+      continue
+    block = result[target]
+    present = {(_keyword_label(k) or "").lower() for k in _keyword_items(block)}
+    added = [k for k in items if _keyword_label(k).lower() not in present]
+    if added:
+      merged = _keyword_items(block) + added
+      result[target] = dict(block, **{"gmd:MD_Keywords": dict(block["gmd:MD_Keywords"], **{"gmd:keyword": merged})})
+  result = new_blocks + result
+  if not result and cms_blocks:
+    return cms_blocks   # nothing anywhere: keep the template's empty block
+  return result or None
 
 
 def _merge_constraints(cms_value, gn_value):
