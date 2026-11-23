@@ -719,8 +719,22 @@ def dataset_generate_iso19139():
 
   app.logger.info("contributor_institution: %r", institutions)
 
+  # the creator is also the first author: GeoNetwork's "Cite dataset" lists
+  # only the author contacts, so as principalInvestigator alone the creator
+  # was missing from the citation (only the contributors were cited)
+  creator = attribute('creator_name')
+  creator = creator.strip() if isinstance(creator, str) else ""
+  if creator:
+    creator_email = attribute('creator_email')
+    creator_institution = attribute('institution')
+    iso_metadata.addPoC(
+        creator,
+        creator_email if isinstance(creator_email, str) else "",
+        creator_institution if isinstance(creator_institution, str) else ""
+    )
+
   for i, name in enumerate(names):
-    if not name:
+    if not name or name.lower() == creator.lower():
       continue
     app.logger.info(
         "Name: %s, Email: %s",

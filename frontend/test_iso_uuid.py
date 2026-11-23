@@ -792,3 +792,18 @@ def test_erddap_doi_merged_with_gn_record_no_doubles():
     urls = [iso_module._link_url(o["gmd:onLine"]) for o in options]
     assert len(urls) == len(set(urls))
     assert "https://doi.org/10.5281/zenodo.1" in urls and f"https://doi.org/10.71761/{REC}" in urls
+
+
+def test_creator_is_principal_investigator_and_first_author():
+    # api.py: creator as PI, then as first author (GeoNetwork's citation lists
+    # only authors), then the contributors
+    m = iso_module.ISO19139(REC)
+    m.PIfullname("Joan Doe")
+    m.addPoC("Joan Doe", "joan.doe@example.org", "ISAC")
+    m.addPoC("Jake Doe", "jake.doe@example.org", "ISP")
+    m.drop_unused_contributor_poc()
+    pocs = m.mydict["gmd:MD_Metadata"]["gmd:identificationInfo"]["gmd:MD_DataIdentification"]["gmd:pointOfContact"]
+    got = [(p["gmd:CI_ResponsibleParty"]["gmd:individualName"]["gco:CharacterString"],
+            p["gmd:CI_ResponsibleParty"]["gmd:role"]["gmd:CI_RoleCode"]["@codeListValue"]) for p in pocs]
+    assert got == [("Joan Doe", "principalInvestigator"),
+                   ("Joan Doe", "author"), ("Jake Doe", "author")]
