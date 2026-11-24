@@ -43,7 +43,7 @@
                 {# set on save from the keywords picker (see edit.js) - not user-editable #}
                 <input type="hidden" id="global_keywords_vocabulary" name="keywords_vocabulary" value="{{x['#text']}}">
               {% else %}
-              {% with field_value=(cf_standard_name_vocabulary if x['@name'] == 'standard_name_vocabulary' else x['#text']),
+              {% with field_value=((x['#text'] or cf_standard_name_vocabulary) if x['@name'] == 'standard_name_vocabulary' else x['#text']),
                       field_id="global_"+x['@name'],
                       field_label=x['@name'],
                       required=x['@name'] in global_required,

@@ -15,6 +15,7 @@ of inventing a new UUID (see find_gn_records()).
 
 No Flask/DB imports here, so the logic can be tested on its own.
 """
+import html
 import re
 import uuid
 from urllib.parse import urlparse
@@ -153,6 +154,19 @@ def metadata_link_on_save(is_admin, submitted, previous, stored_uuid, geonetwork
                    "use it" + (f": ISO exports keep updating record {stored_uuid}." if stored_uuid else "."))
         return UNCHANGED, UNCHANGED, warning
     return UNCHANGED, new_uuid, None
+
+
+def get_global_attribute(xml_text, name):
+    """Value of the global attribute `name` in one dataset's XML (the last
+    one if it is written twice: ERDDAP uses the last), or None."""
+    first_var = _DATASET_VARIABLE_RE.search(xml_text)
+    limit = first_var.start() if first_var else len(xml_text)
+    block = _GLOBAL_ADD_RE.search(xml_text, 0, limit)
+    if block is None or block.group(1) is None:
+        return None
+    inner = re.sub(r'<!--.*?-->', '', block.group(1), flags=re.S)
+    values = re.findall(r'<att\s+name="' + re.escape(name) + r'"[^>]*>(.*?)</att\s*>', inner, re.S)
+    return html.unescape(values[-1]) if values else None
 
 
 def set_global_attribute(xml_text, name, value):

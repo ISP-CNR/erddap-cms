@@ -127,11 +127,14 @@ def save(dataset):
     if removed_standard_names:
         logger.info("dataset %s: removed standard_name not in the CF table: %s", dataset.id, removed_standard_names)
 
-    # standard_name_vocabulary is not user-editable: it names the CF table
-    # the CMS checks standard_name against (standardnames.py)
+    # standard_name_vocabulary names the CF table the CMS checks standard_name
+    # against (standardnames.py): written only when the dataset has none, so
+    # a value set on purpose ("CF Standard Name Table v95, SeaDataNet NERC")
+    # is kept
     try:
-        filecontent = iso_uuid.set_global_attribute(
-            filecontent, 'standard_name_vocabulary', standardnames.CF_STANDARD_NAME_VOCABULARY)
+        if not (iso_uuid.get_global_attribute(filecontent, 'standard_name_vocabulary') or '').strip():
+            filecontent = iso_uuid.set_global_attribute(
+                filecontent, 'standard_name_vocabulary', standardnames.CF_STANDARD_NAME_VOCABULARY)
     except ValueError:
         pass   # no global <addAttributes> (*FromErddap)
 

@@ -986,3 +986,35 @@ def test_set_global_attribute_replaces_or_adds_only_the_global_one():
     out = iso_uuid.set_global_attribute(missing, "standard_name_vocabulary", "CF Standard Name Table v95")
     assert out.count("CF Standard Name Table v95") == 1
     assert out.index("v95") < out.index("<dataVariable>")
+
+
+# ---- reading a global attribute from the dataset XML (save keeps a set
+# standard_name_vocabulary, see api.save)
+
+GLOBAL_XML = """<dataset type="EDDTableFromAsciiFiles" datasetID="x" active="true">
+    <addAttributes>
+        <att name="standard_name_vocabulary">CF_Standard_Name_Table_v70 SeaDataNet NERC</att>
+        <!-- <att name="title">commented out</att> -->
+        <att name="title">A &amp; B</att>
+        <att name="standard_name_vocabulary">CF Standard Name Table v95, SeaDataNet NERC</att>
+    </addAttributes>
+    <dataVariable>
+        <sourceName>t</sourceName>
+        <addAttributes><att name="title">variable title</att></addAttributes>
+    </dataVariable>
+</dataset>
+"""
+
+
+def test_get_global_attribute_last_value_like_erddap():
+    assert iso_uuid.get_global_attribute(GLOBAL_XML, "standard_name_vocabulary") == \
+        "CF Standard Name Table v95, SeaDataNet NERC"
+
+
+def test_get_global_attribute_ignores_comments_and_variables():
+    assert iso_uuid.get_global_attribute(GLOBAL_XML, "title") == "A & B"
+    assert iso_uuid.get_global_attribute(GLOBAL_XML, "missing") is None
+
+
+def test_get_global_attribute_empty_block():
+    assert iso_uuid.get_global_attribute('<dataset datasetID="x"><addAttributes/></dataset>', "title") is None
