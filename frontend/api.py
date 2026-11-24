@@ -623,24 +623,34 @@ def dataset_generate_iso19139():
   if dataset.published == False:
     return { "error" : "Dataset is not published" }, 403
 
+  # one request to ERDDAP for all the attributes below
+  info = get_dataset_info_from_ERDDAP(dataset.id)
+
   # the ISO record is made from what ERDDAP serves: saved but unpublished
   # changes would be missing from it. index.js then offers "Publish and
-  # export" (publish_single_dataset below)
+  # export" (publish_single_dataset below). Both checks are needed: the live
+  # datasets.xml can already hold the saved file without ERDDAP having
+  # reloaded it (Validate recompiles datasets.xml), and what ERDDAP serves
+  # can only be compared for the attributes the file itself sets
   try:
     with open(filepath) as f:
       file_text = f.read()
     with open(publish_one.LIVE_DATASETS_XML) as f:
       live_text = f.read()
-    unpublished = publish_one.has_unpublished_changes(file_text, live_text, dataset.id)
+    # right after "Publish and export" ERDDAP has reloaded the file
+    # (publish_single_dataset waited for it): a difference left is one of
+    # ERDDAP's rewrites, asking again would loop
+    just_published = bool(request.json.get('justPublished'))
+    unpublished = (publish_one.has_unpublished_changes(file_text, live_text, dataset.id)
+                   or (not just_published and
+                       bool(publish_one.mismatches(publish_one.expected_metadata(file_text),
+                                                   publish_one.served_metadata(info)))))
   except publish_one.NotPublished:
     unpublished = True
   if unpublished:
     return { "error" : "This dataset has saved changes that are not published yet: the ISO "
              "metadata are made from the published version, so publish it first.",
              "unpublished": True }, 409
-
-  # one request to ERDDAP for all the attributes below
-  info = get_dataset_info_from_ERDDAP(dataset.id)
 
   def attribute(name):
     return get_attribute_from_info(info, name)

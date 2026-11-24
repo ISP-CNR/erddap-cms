@@ -409,11 +409,13 @@ function validateURL(input){
   setValidity(input, isInputValid);
 }
 
-function downloadISOMetadata(button){
+function downloadISOMetadata(button, justPublished = false){
 
 let datasetFilename = button.getAttribute('data-bs-dataset-filename');
 
-const data = {"datasetFilename": datasetFilename};
+// justPublished: called by "Publish and export" once ERDDAP has reloaded
+// the dataset, so the server does not ask to publish again
+const data = {"datasetFilename": datasetFilename, "justPublished": justPublished};
 
 fetch(`${URL_PATH}/api/dataset/iso19139`, {
   method: 'POST',
@@ -505,7 +507,7 @@ function askPublishAndExport(exportButton) {
         throw new Error((body && body.error) || `The server answered with status ${response.status}.`);
       }
       modal.hide();
-      downloadISOMetadata(exportButton);
+      downloadISOMetadata(exportButton, true);
     })
     .catch(error => {
       console.error('Error:', error);
