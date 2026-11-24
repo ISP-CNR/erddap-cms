@@ -317,7 +317,14 @@ class ISO19139:
         exported.setdefault(_keyword_key(block), []).extend(labels)
     return exported
 
-  def keep_from_existing_record(self, extras, previous_keywords=None):
+  def exported_fields(self):
+    """Title, abstract and contacts as this export takes them from ERDDAP,
+    normalized (see _field_values): saved by the CMS after the export, so
+    the next one can tell a value edited in GeoNetwork from one the CMS sent
+    earlier (see keep_from_existing_record)."""
+    return _field_values(self.mydict["gmd:MD_Metadata"]["gmd:identificationInfo"])
+
+  def keep_from_existing_record(self, extras, previous_keywords=None, previous_fields=None):
     """Merge the CMS export into the existing GeoNetwork record (see
     iso_uuid.gn_record_extras): an overwrite import replaces the whole
     record, so whatever the CMS doesn't fill itself must be in this file.
@@ -335,13 +342,28 @@ class ISO19139:
     resolution, ...) are used only when the GN record has none.
 
     previous_keywords: exported_keywords() of the previous export (None if
-    unknown), see _merge_keywords()."""
+    unknown), see _merge_keywords().
+
+    Title, abstract and contacts come from the CMS unless they were edited
+    in GeoNetwork: the GN value is kept when it differs both from what this
+    export would write and from what the CMS wrote last time
+    (previous_fields, exported_fields() of the previous export; None if the
+    CMS never exported this dataset, e.g. records written by hand, whose
+    differing values are then all kept). self.kept_from_gn lists the fields
+    kept, for the message shown after the download."""
+    self.kept_from_gn = []
     gn = extras.get("record")
     if not gn:
       return
     cms = self.mydict["gmd:MD_Metadata"]
+    cms_values = _field_values(cms.get("gmd:identificationInfo"))
+    gn_values = _field_values(gn.get("gmd:identificationInfo"))
+    for field in ("title", "abstract", "contacts"):
+      if _gn_edited(field, cms_values.get(field), gn_values.get(field), previous_fields):
+        self.kept_from_gn.append(field)
+    keep = set(self.kept_from_gn)
     self.mydict["gmd:MD_Metadata"] = _merge(cms, gn, MD_METADATA_ORDER, MD_METADATA_OWNED, {
-      "gmd:identificationInfo": lambda c, g: _merge_identification(c, g, previous_keywords),
+      "gmd:identificationInfo": lambda c, g: _merge_identification(c, g, previous_keywords, keep),
       "gmd:distributionInfo": _merge_distribution,
       "gmd:dataQualityInfo": _merge_data_quality,
     })
@@ -430,15 +452,22 @@ def _single(value):
   return items[0] if items else None
 
 
-def _merge_identification(cms_info, gn_info, previous_keywords=None):
+def _merge_identification(cms_info, gn_info, previous_keywords=None, keep=frozenset()):
+  # keep: fields edited in GeoNetwork ("title", "abstract", "contacts"),
+  # taken from the GN record instead of the CMS
   cms = (_single(cms_info) or {}).get("gmd:MD_DataIdentification")
   gn_items = _as_list(gn_info)
   gn_first = _single(gn_info) or {}
   gn = gn_first.get("gmd:MD_DataIdentification")
   if not isinstance(gn, dict):   # e.g. srv:SV_ServiceIdentification: not ours to merge
     return cms_info
-  merged = _merge(cms, gn, DATA_IDENTIFICATION_ORDER, DATA_IDENTIFICATION_OWNED, {
-    "gmd:citation": _merge_citation,
+  owned = set(DATA_IDENTIFICATION_OWNED)
+  if "abstract" in keep:
+    owned.discard("gmd:abstract")
+  if "contacts" in keep:
+    owned.discard("gmd:pointOfContact")
+  merged = _merge(cms, gn, DATA_IDENTIFICATION_ORDER, owned, {
+    "gmd:citation": lambda c, g: _merge_citation(c, g, "title" in keep),
     "gmd:descriptiveKeywords": lambda c, g: _merge_keywords(c, g, previous_keywords),
     "gmd:resourceConstraints": _merge_constraints,
   })
@@ -446,7 +475,66 @@ def _merge_identification(cms_info, gn_info, previous_keywords=None):
   return [first] + gn_items[1:] if len(gn_items) > 1 else first
 
 
-def _merge_citation(cms_value, gn_value):
+def _node_text(node):
+  """Text of a gco:CharacterString / gmx:Anchor element (or a plain string)."""
+  if isinstance(node, str):
+    return node
+  if not isinstance(node, dict):
+    return ""
+  for key in ("gco:CharacterString", "gmx:Anchor"):
+    value = node.get(key)
+    if isinstance(value, dict):
+      value = value.get("#text")
+    if isinstance(value, str):
+      return value
+  return ""
+
+
+def _norm(text):
+  return " ".join((text or "").split())
+
+
+def _contact_values(point_of_contacts):
+  """Contacts as sorted [name, organisation, email, role] lists, normalized
+  (case and spaces), so the same people in another order compare equal."""
+  result = []
+  for item in _as_list(point_of_contacts):
+    party = (item or {}).get("gmd:CI_ResponsibleParty") if isinstance(item, dict) else None
+    if not isinstance(party, dict):
+      continue
+    contact = ((party.get("gmd:contactInfo") or {}).get("gmd:CI_Contact") or {})
+    address = ((contact.get("gmd:address") or {}).get("gmd:CI_Address") or {})
+    role = ((party.get("gmd:role") or {}).get("gmd:CI_RoleCode") or {})
+    result.append([_norm(_node_text(party.get("gmd:individualName"))).lower(),
+                   _norm(_node_text(party.get("gmd:organisationName"))).lower(),
+                   _norm(_node_text(address.get("gmd:electronicMailAddress"))).lower(),
+                   (role.get("@codeListValue") or "") if isinstance(role, dict) else ""])
+  return sorted(result)
+
+
+def _field_values(identification_info):
+  """{"title", "abstract", "contacts"} of a gmd:identificationInfo, normalized."""
+  di = (_single(identification_info) or {}).get("gmd:MD_DataIdentification")
+  if not isinstance(di, dict):
+    return {}
+  citation = ((di.get("gmd:citation") or {}).get("gmd:CI_Citation") or {})
+  return {"title": _norm(_node_text(citation.get("gmd:title"))),
+          "abstract": _norm(_node_text(di.get("gmd:abstract"))),
+          "contacts": _contact_values(di.get("gmd:pointOfContact"))}
+
+
+def _gn_edited(field, cms_value, gn_value, previous_fields):
+  """True when the GN record's value of field was edited in GeoNetwork and
+  must be kept: GN has one, it differs from what the CMS writes now, and it
+  is not what the CMS wrote last time (unknown: the CMS never exported it)."""
+  if not gn_value or gn_value == cms_value:
+    return False
+  if previous_fields is not None and previous_fields.get(field) == gn_value:
+    return False
+  return True
+
+
+def _merge_citation(cms_value, gn_value, keep_title=False):
   cms = (cms_value or {}).get("gmd:CI_Citation") or {}
   gn = (gn_value or {}).get("gmd:CI_Citation") or {}
 
@@ -467,7 +555,7 @@ def _merge_citation(cms_value, gn_value):
         result.append(item)
     return (result if len(result) > 1 else result[0]) if result else None
 
-  merged = _merge(cms, gn, CITATION_ORDER, {"gmd:title"},
+  merged = _merge(cms, gn, CITATION_ORDER, set() if keep_title else {"gmd:title"},
                   {"gmd:date": dates, "gmd:identifier": identifier})
   return dict(gn_value or {}, **{"gmd:CI_Citation": merged})
 

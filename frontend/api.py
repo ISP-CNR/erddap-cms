@@ -886,10 +886,21 @@ def dataset_generate_iso19139():
   gcmd_concepts = list(dict.fromkeys(gcmd_found[k] for k in user_keywords if k in gcmd_found))
   iso_metadata.keywords(freetext, gcmd_concepts)
   exported_keywords = iso_metadata.exported_keywords()
-  iso_metadata.keep_from_existing_record(gn_extras, multiauth.get_dataset_iso_keywords(dataset.id))
+  # title, abstract and contacts edited in GeoNetwork are kept: the CMS
+  # compares the record with what it exported last time
+  exported_fields = iso_metadata.exported_fields()
+  iso_metadata.keep_from_existing_record(gn_extras, multiauth.get_dataset_iso_keywords(dataset.id),
+                                         multiauth.get_dataset_iso_exported(dataset.id))
+  kept = getattr(iso_metadata, "kept_from_gn", [])
+  if kept:
+    labels = {"title": "title", "abstract": "abstract", "contacts": "contacts (people and roles)"}
+    notice += (" Kept from the GeoNetwork record because they were edited there: "
+               + ", ".join(labels[f] for f in kept) + ". If the ERDDAP values should be "
+               "used, edit the record in GeoNetwork to match them.")
 
   iso_metadata.generateXML(dataset.id)
   multiauth.set_dataset_iso_keywords(dataset.id, exported_keywords)
+  multiauth.set_dataset_iso_exported(dataset.id, exported_fields)
 
   response = send_from_directory("/var/www/html/frontend/metadata", f"{dataset.id}.xml", as_attachment=True)
   # header values must be latin-1: percent-encode, index.js decodes it

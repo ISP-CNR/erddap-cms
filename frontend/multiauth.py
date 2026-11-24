@@ -76,6 +76,9 @@ class Dataset(db.Model):
     # record before adding the current ones, so keywords added in GeoNetwork
     # stay and keywords removed from ERDDAP go
     iso_keywords = db.Column(db.Text)
+    # title, abstract and contacts the last ISO export took from ERDDAP (JSON,
+    # see ISO19139.exported_fields): tells a GN edit from an old CMS value
+    iso_exported = db.Column(db.Text)
 
 class ErddapUser(db.Model):
     # A login account for ERDDAP itself (ERDDAP's "custom" authentication,
@@ -319,6 +322,23 @@ def set_dataset_iso_keywords(dataset_id, keywords):
     dataset.iso_keywords = json.dumps(keywords)
     db.session.commit()
 
+def get_dataset_iso_exported(dataset_id):
+    dataset = Dataset.query.filter_by(id=dataset_id).first()
+    if not dataset or not dataset.iso_exported:
+        return None
+    try:
+        return json.loads(dataset.iso_exported)
+    except ValueError:
+        return None
+
+def set_dataset_iso_exported(dataset_id, fields):
+    dataset = Dataset.query.filter_by(id=dataset_id).first()
+    if not dataset:
+        dataset = Dataset(id=dataset_id)
+        db.session.add(dataset)
+    dataset.iso_exported = json.dumps(fields)
+    db.session.commit()
+
 def add_user(name, email, password, affiliation, captcha_result):
     if email == "":
         return "Empty email", None
@@ -452,6 +472,9 @@ with app.app_context():
     ))
     db.session.execute(db.text(
         'ALTER TABLE datasets ADD COLUMN IF NOT EXISTS iso_keywords TEXT'
+    ))
+    db.session.execute(db.text(
+        'ALTER TABLE datasets ADD COLUMN IF NOT EXISTS iso_exported TEXT'
     ))
     db.session.commit()
     # Guard on the actual login identifier, not the User's display name - a

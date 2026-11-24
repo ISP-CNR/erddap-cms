@@ -502,32 +502,93 @@ CURATED = f"""<gmd:MD_Metadata xmlns:gmd="http://www.isotc211.org/2005/gmd"
 </gmd:MD_Metadata>"""
 
 
+# what the CMS exported last time, when GN still holds exactly that (the GN
+# values of CURATED were written by an earlier CMS export)
+CURATED_AS_EXPORTED = {"title": "Title edited in GN", "abstract": "Abstract edited in GN"}
+
+
 class TestMergeWithCuratedRecord:
-    def export(self):
+    def export(self, previous_fields=CURATED_AS_EXPORTED, contacts=()):
         with fake_record(body=CURATED):
             extras = iso_uuid.gn_record_extras(GN, REC)
         m = iso_module.ISO19139(REC)
         m.title("Title from ERDDAP")
         m.abstract("Abstract from ERDDAP")
+        for name, email, org in contacts:
+            m.addPoC(name, email, org)
         m.dataset_creation_date("2024-01-01")
         m.dataset_publication_date("2024-01-02")
         m.license("CC-BY-4.0")
         m.lineage("history from ERDDAP")
         m.keywords(["air_temperature", "wind_speed"], [])
-        m.keep_from_existing_record(extras)
+        if previous_fields is CURATED_AS_EXPORTED:
+            previous_fields = dict(CURATED_AS_EXPORTED,
+                                   contacts=iso_module._field_values(extras["record"]["gmd:identificationInfo"])["contacts"])
+        m.keep_from_existing_record(extras, previous_fields=previous_fields)
+        self.kept = m.kept_from_gn
         text = xmltodict.unparse(m.mydict)   # must still serialize
         return xmltodict.parse(text)["gmd:MD_Metadata"]
 
-    def ident(self):
-        return self.export()["gmd:identificationInfo"]["gmd:MD_DataIdentification"]
+    def ident(self, **kw):
+        return self.export(**kw)["gmd:identificationInfo"]["gmd:MD_DataIdentification"]
 
     def test_cms_fields_replace_gn(self):
+        # GN still has what the CMS sent last time: ERDDAP's new values win
         ident = self.ident()
         citation = ident["gmd:citation"]["gmd:CI_Citation"]
         assert citation["gmd:title"]["gco:CharacterString"] == "Title from ERDDAP"
         assert ident["gmd:abstract"]["gco:CharacterString"] == "Abstract from ERDDAP"
-        legal = [c for c in ident["gmd:resourceConstraints"] if "gmd:MD_LegalConstraints" in c]
-        assert len(legal) == 1 and "creativecommons" in str(legal[0])
+        assert self.kept == []
+
+    def test_fields_edited_in_gn_are_kept(self):
+        # the CMS sent other values last time: title and abstract were edited in GN
+        ident = self.ident(previous_fields={"title": "Old CMS title", "abstract": "Old CMS abstract"})
+        citation = ident["gmd:citation"]["gmd:CI_Citation"]
+        assert citation["gmd:title"]["gco:CharacterString"] == "Title edited in GN"
+        assert ident["gmd:abstract"]["gco:CharacterString"] == "Abstract edited in GN"
+        assert set(self.kept) >= {"title", "abstract"}
+
+    def test_never_exported_record_written_by_hand_is_kept(self):
+        ident = self.ident(previous_fields=None)
+        assert ident["gmd:abstract"]["gco:CharacterString"] == "Abstract edited in GN"
+        assert "title" in self.kept and "abstract" in self.kept
+
+    def test_same_value_is_not_reported_as_kept(self):
+        # GN differs only in spaces from ERDDAP: nothing to keep
+        assert not iso_module._gn_edited("title", "a title", "a title", None)
+        assert iso_module._norm("  a\n  title ") == "a title"
+
+    HAND_POC = ("<gmd:pointOfContact><gmd:CI_ResponsibleParty>"
+                "<gmd:individualName><gco:CharacterString>Mario Rossi</gco:CharacterString></gmd:individualName>"
+                "<gmd:role><gmd:CI_RoleCode codeList=\"x\" codeListValue=\"custodian\"/></gmd:role>"
+                "</gmd:CI_ResponsibleParty></gmd:pointOfContact>")
+
+    def export_with_hand_contact(self, previous_fields):
+        record = CURATED.replace("<gmd:abstract>", self.HAND_POC + "<gmd:abstract>", 1)
+        assert record != CURATED
+        with fake_record(body=record):
+            extras = iso_uuid.gn_record_extras(GN, REC)
+        m = iso_module.ISO19139(REC)
+        m.title("Title edited in GN")
+        m.abstract("Abstract edited in GN")
+        m.addPoC("Jake Doe", "a@cnr.it", "ISP")
+        m.drop_unused_contributor_poc()
+        gn_contacts = iso_module._field_values(extras["record"]["gmd:identificationInfo"])["contacts"]
+        prev = previous_fields(gn_contacts) if callable(previous_fields) else previous_fields
+        m.keep_from_existing_record(extras, previous_fields=prev)
+        ident = xmltodict.parse(xmltodict.unparse(m.mydict))["gmd:MD_Metadata"]["gmd:identificationInfo"]["gmd:MD_DataIdentification"]
+        return str(ident.get("gmd:pointOfContact")), m.kept_from_gn
+
+    def test_contacts_written_by_hand_are_kept(self):
+        contacts, kept = self.export_with_hand_contact(None)
+        assert kept == ["contacts"]
+        assert "Mario Rossi" in contacts and "custodian" in contacts and "Jake Doe" not in contacts
+
+    def test_contacts_sent_by_cms_are_updated(self):
+        # GN still has the contacts the CMS sent last time: ERDDAP's win
+        contacts, kept = self.export_with_hand_contact(lambda gn: {"contacts": gn})
+        assert kept == []
+        assert "Jake Doe" in contacts and "Mario Rossi" not in contacts
 
     def test_curated_fields_kept(self):
         ident = self.ident()
