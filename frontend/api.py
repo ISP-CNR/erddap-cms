@@ -6,6 +6,7 @@ import multiauth
 from Dataset import Dataset, FORCE_LIST
 from ISO19139 import ISO19139
 import iso_uuid
+import publish_one
 import standardnames
 import urllib.parse
 import gcmd
@@ -280,6 +281,41 @@ def reload(dataset):
     "reload_dataset_output": rd_output,
     "reload_dataset_error": rd_error 
   } 
+
+
+@app.route(f"{URL_PATH}/api/dataset/publishone", methods=['POST'])
+@multiauth.login_required
+@multiauth.active_required
+def publish_single_dataset():
+  """Publish only this dataset (see publish_one.py) and wait until ERDDAP
+  serves it: used by "Publish and export" before the ISO export."""
+  filename = os.path.basename(request.json['datasetFilename'])
+  filepath = xmldir + "/" + filename
+  dataset = Dataset(filepath)
+  if not multiauth.current_user.can_read(dataset.id):
+    return { "error" : "You don't have access to this dataset" }, 403
+  if not dataset.active:
+    return { "error" : "This dataset is disabled: an admin has to enable it first." }, 403
+
+  with open(filepath) as f:
+    file_text = f.read()
+  try:
+    publish_one.write_live_block(file_text, dataset.id)
+    publish_one.touch_flag(dataset.id)
+  except publish_one.NotPublished:
+    return { "error" : "This dataset is not in ERDDAP yet: use Publish on its edit page." }, 409
+
+  def get_info(dataset_id):
+    return get_dataset_info_from_ERDDAP(dataset_id)
+  try:
+    _, differs = publish_one.wait_until_loaded(dataset.id, file_text, get_info)
+  except publish_one.ReloadFailed as e:
+    app.logger.warning("publishone %s: %s", dataset.id, e)
+    return { "error" : str(e) }, 502
+  if differs:
+    app.logger.warning("publishone %s: ERDDAP differs from the saved file on %s", dataset.id, differs)
+  app.logger.info("publishone %s by %s", dataset.id, multiauth.current_user.id)
+  return { "result": "ok" }
 
 
 @app.route(f"{URL_PATH}/api/dataset/addvariable", methods=['POST'])
@@ -587,6 +623,22 @@ def dataset_generate_iso19139():
   if dataset.published == False:
     return { "error" : "Dataset is not published" }, 403
 
+  # the ISO record is made from what ERDDAP serves: saved but unpublished
+  # changes would be missing from it. index.js then offers "Publish and
+  # export" (publish_single_dataset below)
+  try:
+    with open(filepath) as f:
+      file_text = f.read()
+    with open(publish_one.LIVE_DATASETS_XML) as f:
+      live_text = f.read()
+    unpublished = publish_one.has_unpublished_changes(file_text, live_text, dataset.id)
+  except publish_one.NotPublished:
+    unpublished = True
+  if unpublished:
+    return { "error" : "This dataset has saved changes that are not published yet: the ISO "
+             "metadata are made from the published version, so publish it first.",
+             "unpublished": True }, 409
+
   # one request to ERDDAP for all the attributes below
   info = get_dataset_info_from_ERDDAP(dataset.id)
 
@@ -641,9 +693,9 @@ def dataset_generate_iso19139():
     multiauth.set_dataset_iso_uuid(dataset.id, record_uuid)
 
   # public copy in the dataset XML, unless it already says the same or links
-  # another catalog (an author's link: kept). ERDDAP shows it after the next
-  # Publish/Reload: nothing is reloaded here, so unpublished edits in the same
-  # file are not pushed live by an export
+  # another catalog (an author's link: kept). The dataset has no unpublished
+  # changes (checked above), so only this dataset's block goes online and
+  # ERDDAP reloads it in the background
   link_note = ""
   if link_uuid != record_uuid and not (current_link and link_uuid is None):
     try:
@@ -652,8 +704,15 @@ def dataset_generate_iso19139():
       text = iso_uuid.set_metadata_link(text, iso_uuid.metadata_link_url(geonetwork_url, record_uuid))
       with open(filepath, 'w') as f:
         f.write(text)
-      link_note = (" The record URL was saved in the dataset as metadata_link: ERDDAP shows "
-                   "it after the next Publish.")
+      try:
+        publish_one.write_live_block(text, dataset.id)
+        publish_one.touch_flag(dataset.id)
+        link_note = (" The record URL was saved in the dataset as metadata_link and is "
+                     "published in ERDDAP.")
+      except Exception as e:
+        app.logger.warning("metadata_link of %s not published: %s", dataset.id, e)
+        link_note = (" The record URL was saved in the dataset as metadata_link: ERDDAP shows "
+                     "it after the next Publish.")
     except Exception as e:   # e.g. *FromErddap datasets have no attributes of their own
       app.logger.warning("metadata_link not written for %s: %s", dataset.id, e)
 

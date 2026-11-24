@@ -11,6 +11,30 @@
 
   {% include 'common/messageModal.html' %}
 
+  <!-- ISO export of a dataset with saved but unpublished changes (index.js downloadISOMetadata) -->
+  <div class="modal fade" id="publishExportModal" tabindex="-1" aria-labelledby="publishExportModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h1 class="modal-title fs-5" id="publishExportModalLabel">Unpublished changes</h1>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <p>This dataset has saved changes that are not published in ERDDAP yet. The ISO metadata are made from the published version, so they would miss these changes.</p>
+          <p class="mb-0">Publish this dataset now and then export? Only this dataset is published.</p>
+          <div id="publishExportStatus" class="d-none mt-3 d-flex align-items-center">
+            <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+            <span>Publishing, waiting for ERDDAP to reload the dataset...</span>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="button" class="btn btn-primary" id="publishExportButton">Publish and export</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- dataset from modal -->
   <div class="modal fade" id="datasetFromModal" aria-hidden="true" aria-labelledby="datasetFromModalLabel" tabindex="-1">
     <div class="modal-dialog modal-dialog-centered">

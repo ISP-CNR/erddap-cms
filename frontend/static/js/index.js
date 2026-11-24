@@ -436,6 +436,11 @@ fetch(`${URL_PATH}/api/dataset/iso19139`, {
     if (body && body.error) {
       message = body.error;
     }
+    if (body && body.unpublished) {
+      // saved but unpublished changes: offer to publish this dataset first
+      askPublishAndExport(button);
+      return null;
+    }
     throw new Error(message);
   }
   const notice = response.headers.get('X-ISO-Notice');
@@ -465,6 +470,50 @@ fetch(`${URL_PATH}/api/dataset/iso19139`, {
   console.error('Error:', error);
   showMessageModal("ISO metadata export failed", error.message);
 });
+}
+
+// "Publish and export": publishes only this dataset (api/dataset/publishone
+// waits until ERDDAP has reloaded it), then exports again
+function askPublishAndExport(exportButton) {
+  const modalElement = document.getElementById('publishExportModal');
+  const modal = bootstrap.Modal.getOrCreateInstance(modalElement);
+  const status = document.getElementById('publishExportStatus');
+  const oldButton = document.getElementById('publishExportButton');
+  // a fresh button: no click handler left from an earlier dataset
+  const button = oldButton.cloneNode(true);
+  oldButton.replaceWith(button);
+  button.disabled = false;
+  status.classList.add('d-none');
+
+  button.addEventListener('click', () => {
+    button.disabled = true;
+    status.classList.remove('d-none');
+    const data = {"datasetFilename": exportButton.getAttribute('data-bs-dataset-filename')};
+    fetch(`${URL_PATH}/api/dataset/publishone`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(data)
+    })
+    .then(async response => {
+      let body = null;
+      try {
+        body = await response.json();
+      } catch (e) {
+        // not JSON
+      }
+      if (!response.ok) {
+        throw new Error((body && body.error) || `The server answered with status ${response.status}.`);
+      }
+      modal.hide();
+      downloadISOMetadata(exportButton);
+    })
+    .catch(error => {
+      console.error('Error:', error);
+      modal.hide();
+      showMessageModal("Publish failed", error.message);
+    });
+  });
+  modal.show();
 }
 
 // to change the style of the table
