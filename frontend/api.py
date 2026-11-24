@@ -296,6 +296,11 @@ def publish_single_dataset():
     return { "error" : "You don't have access to this dataset" }, 403
   if not dataset.active:
     return { "error" : "This dataset is disabled: an admin has to enable it first." }, 403
+  # same rule as Publish on the edit page: a dataset ERDDAP cannot load
+  # would be dropped from the catalogue
+  if not multiauth.get_dataset_validity(dataset.id):
+    return { "error" : "This dataset has not been validated since its last change: run "
+             "Validate on its edit page, then export again." }, 409
 
   with open(filepath) as f:
     file_text = f.read()
@@ -648,9 +653,12 @@ def dataset_generate_iso19139():
   except publish_one.NotPublished:
     unpublished = True
   if unpublished:
+    # like Publish on the edit page, "Publish and export" needs a Validate
+    # passed after the last save (Save resets it)
     return { "error" : "This dataset has saved changes that are not published yet: the ISO "
              "metadata are made from the published version, so publish it first.",
-             "unpublished": True }, 409
+             "unpublished": True,
+             "validated": bool(multiauth.get_dataset_validity(dataset.id)) }, 409
 
   def attribute(name):
     return get_attribute_from_info(info, name)

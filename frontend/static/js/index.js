@@ -440,7 +440,8 @@ fetch(`${URL_PATH}/api/dataset/iso19139`, {
     }
     if (body && body.unpublished) {
       // saved but unpublished changes: offer to publish this dataset first
-      askPublishAndExport(button);
+      // (only once validated, like Publish on the edit page)
+      askPublishAndExport(button, body.validated !== false);
       return null;
     }
     throw new Error(message);
@@ -476,7 +477,7 @@ fetch(`${URL_PATH}/api/dataset/iso19139`, {
 
 // "Publish and export": publishes only this dataset (api/dataset/publishone
 // waits until ERDDAP has reloaded it), then exports again
-function askPublishAndExport(exportButton) {
+function askPublishAndExport(exportButton, validated) {
   const modalElement = document.getElementById('publishExportModal');
   const modal = bootstrap.Modal.getOrCreateInstance(modalElement);
   const status = document.getElementById('publishExportStatus');
@@ -486,6 +487,15 @@ function askPublishAndExport(exportButton) {
   oldButton.replaceWith(button);
   button.disabled = false;
   status.classList.add('d-none');
+
+  // not validated since the last save: no publishing from here, send the
+  // user to the edit page to run Validate
+  const editLink = document.getElementById('publishExportEditLink');
+  editLink.href = exportButton.getAttribute('data-edit-url');
+  document.getElementById('publishExportAsk').classList.toggle('d-none', !validated);
+  document.getElementById('publishExportValidate').classList.toggle('d-none', validated);
+  button.classList.toggle('d-none', !validated);
+  editLink.classList.toggle('d-none', validated);
 
   button.addEventListener('click', () => {
     button.disabled = true;
