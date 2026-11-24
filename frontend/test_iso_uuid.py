@@ -794,6 +794,85 @@ def test_erddap_doi_merged_with_gn_record_no_doubles():
     assert "https://doi.org/10.5281/zenodo.1" in urls and f"https://doi.org/10.71761/{REC}" in urls
 
 
+DATA_META = {"type": "dataset", "is_data": True, "title": "Acoustic data from MDI mooring",
+             "publisher": "ISMAR-CNR", "container": None, "year": 2026}
+PAPER_META = {"type": "article-journal", "is_data": False, "title": "Underwater noise at MDI",
+              "publisher": "Copernicus", "container": "Ocean Science", "year": 2025}
+
+
+def _doi_parts(m):
+    md = xmltodict.parse(xmltodict.unparse(m.mydict))["gmd:MD_Metadata"]
+    ids = md["gmd:identificationInfo"]["gmd:MD_DataIdentification"]["gmd:citation"]["gmd:CI_Citation"].get("gmd:identifier")
+    options = md["gmd:distributionInfo"]["gmd:MD_Distribution"]["gmd:transferOptions"]["gmd:MD_DigitalTransferOptions"]
+    links = {iso_module._link_url(o["gmd:onLine"]): o["gmd:onLine"]["gmd:CI_OnlineResource"] for o in iso_module._as_list(options)}
+    return [iso_module._identifier_key(i) for i in iso_module._as_list(ids)], links
+
+
+def test_dataset_doi_described_with_its_title():
+    m = iso_module.ISO19139(REC)
+    m.add_dois("10.82175/IT-IOOS/P9NK-H566", lookup=lambda doi: DATA_META)
+    ids, links = _doi_parts(m)
+    assert "doi:10.82175/it-ioos/p9nk-h566" in [i.lower() for i in ids]
+    link = links["https://doi.org/10.82175/IT-IOOS/P9NK-H566"]
+    assert link["gmd:protocol"]["gco:CharacterString"] == "DOI"
+    assert link["gmd:description"]["gco:CharacterString"] == "Acoustic data from MDI mooring (ISMAR-CNR, 2026)"
+
+
+def test_paper_doi_is_a_related_publication_not_the_identifier():
+    m = iso_module.ISO19139(REC)
+    m.add_dois("10.5194/os-1-2025; 10.82175/IT-IOOS/P9NK-H566",
+               lookup=lambda doi: PAPER_META if doi.startswith("10.5194") else DATA_META)
+    ids, links = _doi_parts(m)
+    assert not any("10.5194" in i for i in ids)
+    paper = links["https://doi.org/10.5194/os-1-2025"]
+    assert paper["gmd:name"]["gco:CharacterString"] == "Related publication"
+    assert paper["gmd:description"]["gco:CharacterString"] == "Underwater noise at MDI (Ocean Science, 2025)"
+
+
+def test_doi_without_metadata_counts_as_the_data_doi():
+    m = iso_module.ISO19139(REC)
+    m.add_dois("10.5281/zenodo.1", lookup=lambda doi: None)
+    ids, links = _doi_parts(m)
+    assert "doi:10.5281/zenodo.1" in ids
+    assert "gmd:description" not in links["https://doi.org/10.5281/zenodo.1"]
+
+
+def test_description_written_in_geonetwork_is_kept():
+    # doi.org not reachable: the CMS link has no description, GN's stays
+    with_description = EXISTING.replace(
+        f"<gmd:linkage><gmd:URL>https://doi.org/10.71761/{REC}</gmd:URL></gmd:linkage>",
+        f"<gmd:linkage><gmd:URL>https://doi.org/10.71761/{REC}</gmd:URL></gmd:linkage>"
+        "<gmd:description><gco:CharacterString>Written by hand</gco:CharacterString></gmd:description>")
+    assert with_description != EXISTING
+    with fake_record(body=with_description):
+        extras = iso_uuid.gn_record_extras(GN, REC)
+    m = iso_module.ISO19139(REC)
+    m.add_dois(f"10.71761/{REC}", lookup=lambda doi: None)
+    m.keep_from_existing_record(extras)
+    _, links = _doi_parts(m)
+    assert links[f"https://doi.org/10.71761/{REC}"]["gmd:description"]["gco:CharacterString"] == "Written by hand"
+
+
+def test_doi_metadata_parsing_and_failures():
+    import doi_metadata
+    meta = doi_metadata.parse_csl({"type": "dataset", "title": "  Acoustic   data ",
+                                   "publisher": "ISMAR", "issued": {"date-parts": [[2026, 3]]}})
+    assert meta["is_data"] and meta["title"] == "Acoustic data" and meta["year"] == 2026
+    assert doi_metadata.parse_csl({"type": "dataset"}) is None
+    assert doi_metadata.link_description(None) is None
+
+    not_found = MagicMock(status_code=404)
+    assert doi_metadata.fetch("10.1/x", get=lambda *a, **k: not_found) is None
+
+    def timeout(*a, **k):
+        raise requests.Timeout("slow")
+    assert doi_metadata.fetch("10.1/x", get=timeout) is None
+
+    ok = MagicMock(status_code=200)
+    ok.json.return_value = {"type": "article-journal", "title": "A paper", "container-title": "J"}
+    assert doi_metadata.fetch("10.1/x", get=lambda *a, **k: ok)["is_data"] is False
+
+
 def test_creator_is_principal_investigator_and_first_author():
     # api.py: creator as PI, then as first author (GeoNetwork's citation lists
     # only authors), then the contributors

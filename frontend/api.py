@@ -7,6 +7,7 @@ from Dataset import Dataset, FORCE_LIST
 from ISO19139 import ISO19139
 import iso_uuid
 import publish_one
+import doi_metadata
 import standardnames
 import urllib.parse
 import gcmd
@@ -837,8 +838,9 @@ def dataset_generate_iso19139():
   iso_metadata.drop_unused_contributor_poc()
 
   iso_metadata.add_link(iso_metadata.link, Protocol.webaddress.value, "Landing page", "Metadata landing page")
-  # DOIs the data already have elsewhere (Zenodo, ...), written in ERDDAP
-  iso_metadata.add_dois(attribute('doi'))
+  # DOIs written in ERDDAP, described from doi.org (title; the data's own DOI
+  # or a paper's): see doi_metadata and ISO19139.add_dois
+  iso_metadata.add_dois(attribute('doi'), lookup=doi_metadata.fetch)
   iso_metadata.add_link(dataset.link, Protocol.opendap.value, "OPeNDAP URL", "Link to OPeNDAP URL")
   iso_metadata.add_link(dataset.link+".csv", Protocol.download.value, "Direct download", "Download a CSV version")
   iso_metadata.add_link(dataset.link+".nc", Protocol.download.value, "Direct download", "Download a NetCDF version")

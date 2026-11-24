@@ -5,6 +5,7 @@ import datetime
 from main import app
 from pathlib import Path
 import os
+import doi_metadata
 
 filepath = '/var/www/html/frontend/static/xml/iso19139.xml'
 
@@ -269,12 +270,19 @@ class ISO19139:
     self.mydict["gmd:MD_Metadata"]["gmd:identificationInfo"]["gmd:MD_DataIdentification"]["gmd:descriptiveKeywords"] = blocks
 
 
-  def add_dois(self, value):
-    """DOIs the dataset already has elsewhere (Zenodo, PANGAEA, ...), from
-    the ERDDAP attribute `doi` (one or more, ';'-separated): each becomes a
-    DOI link and a citation identifier, the way GeoNetwork's own DOI
-    workflow writes them, so the record shows that the data already have a
-    DOI (and nobody asks GeoNetwork for a second one)."""
+  def add_dois(self, value, lookup=None):
+    """DOIs from the ERDDAP attribute `doi` (one or more, ';'-separated).
+
+    A DOI of the data themselves (Zenodo, PANGAEA, ...) becomes a DOI link
+    and a citation identifier, the way GeoNetwork's own DOI workflow writes
+    them, so the record shows that the data already have a DOI (and nobody
+    asks GeoNetwork for a second one). A DOI of something else (a paper, a
+    report) is only a "Related publication" link: it is not the dataset's
+    identifier.
+
+    lookup(doi) returns doi_metadata.fetch()'s dict or None: its title goes
+    in the link description and its type tells the two cases apart. Without
+    it (doi.org not reachable) a DOI counts as the data's, as before."""
     dois = parse_dois(value)
     if not dois:
       return []
@@ -283,10 +291,16 @@ class ISO19139:
     identifiers = _as_list(citation.get("gmd:identifier"))
     for doi in dois:
       url = f"https://doi.org/{doi}"
-      self.add_link(url, "DOI", "Digital Object Identifier (DOI)", None)
+      meta = lookup(doi) if lookup else None
+      description = doi_metadata.link_description(meta)
+      if meta and not meta["is_data"]:
+        self.add_link(url, "WWW:LINK-1.0-http--link", "Related publication", description)
+        continue
+      self.add_link(url, "DOI", "Digital Object Identifier (DOI)", description)
       identifiers.append({"gmd:MD_Identifier": {"gmd:code": {
         "gmx:Anchor": {"@xlink:href": url, "#text": doi}}}})
-    citation["gmd:identifier"] = identifiers
+    if identifiers:
+      citation["gmd:identifier"] = identifiers
     return dois
 
   def exported_keywords(self):
@@ -648,12 +662,22 @@ def _merge_distribution(cms_info, gn_info):
         for online in _as_list((options or {}).get("gmd:onLine")):
           if online and online.get("gmd:CI_OnlineResource"):
             onlines.append(online)
-    seen, kept = set(), []
+    seen, kept = {}, []
     for online in onlines:
       url = _link_url(online)
       if url in seen:
+        # the CMS's link wins, but a description written in GeoNetwork (e.g.
+        # the DOI title, when doi.org could not be asked) is not dropped
+        first = seen[url]["gmd:CI_OnlineResource"]
+        other = online["gmd:CI_OnlineResource"]
+        if (isinstance(first, dict) and isinstance(other, dict)
+            and "gmd:description" not in first and "gmd:description" in other):
+          first["gmd:description"] = other["gmd:description"]
         continue
-      seen.add(url)
+      online = dict(online)
+      if isinstance(online["gmd:CI_OnlineResource"], dict):
+        online["gmd:CI_OnlineResource"] = dict(online["gmd:CI_OnlineResource"])
+      seen[url] = online
       kept.append({"gmd:onLine": online})
     return {"gmd:MD_DigitalTransferOptions": kept} if kept else None
 
