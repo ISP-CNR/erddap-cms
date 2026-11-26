@@ -15,6 +15,10 @@
     </datalist>
     {% set global_required=["institution","title","summary","history","Conventions","infoUrl","license","creator_name","creator_email","contributor_name","contributor_email","contributor_institution","cdm_data_type",'standard_name_vocabulary', 'license'] %}
     {% set atts = [] %}
+    {# contributor_name/_email/_institution/_role/_orcid and creator_orcid:
+       one table, shown at the end of the global attributes
+       (edit/contributors.html) #}
+    {% set contributor_atts = ["contributor_name", "contributor_email", "contributor_institution", "contributor_role", "contributor_orcid", "creator_orcid"] %}
     {% for el in data.xml['dataset'] %}
       {% if el == 'sourceUrl' %}   
         <div class="card mb-3">
@@ -39,6 +43,8 @@
               {% if x['@name'] == 'license_uri' %}
                 {# derived from the license select above (see edit/field.html) - not user-editable #}
                 <input type="hidden" id="global_license_uri_hidden" name="license_uri" value="{{x['#text']}}">
+              {% elif x['@name'] in contributor_atts %}
+                {# shown once, at the end (edit/contributors.html) #}
               {% elif x['@name'] == 'keywords_vocabulary' %}
                 {# set on save from the keywords picker (see edit.js) - not user-editable #}
                 <input type="hidden" id="global_keywords_vocabulary" name="keywords_vocabulary" value="{{x['#text']}}">
@@ -55,7 +61,9 @@
             {% endfor %}
 
             {% for z in global_required%}
-              {% if z not in atts %}
+              {% if z in contributor_atts %}
+                {# shown once, at the end (edit/contributors.html) #}
+              {% elif z not in atts %}
                   {% with field_id="global_"+z,
                           field_label=z,
                           required=z,
@@ -75,6 +83,8 @@
                 {% include 'edit/field.html' %}
               {% endwith %}
             {% endif %}
+
+            {% include 'edit/contributors.html' %}
 
             {% with field_id="global_empty",
                     field_label="empty",

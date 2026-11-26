@@ -31,7 +31,12 @@ class ISO19139:
       self.mydict["gmd:MD_Metadata"]["gmd:identificationInfo"]["gmd:MD_DataIdentification"]["gmd:citation"]["gmd:CI_Citation"]["gmd:identifier"]["gmd:MD_Identifier"]["gmd:code"]["gco:CharacterString"] = self.link
   
   def metadata_creator_name(self, value):
-    self.mydict["gmd:MD_Metadata"]["gmd:contact"]["gmd:CI_ResponsibleParty"]["gmd:individualName"]["gco:CharacterString"] = value
+    # empty: an organisation (creator_type institution), no person's name
+    party = self.mydict["gmd:MD_Metadata"]["gmd:contact"]["gmd:CI_ResponsibleParty"]
+    if value:
+      party["gmd:individualName"] = {"gco:CharacterString": value}
+    else:
+      party.pop("gmd:individualName", None)
 
   def metadata_organization_name(self, value):
     self.mydict["gmd:MD_Metadata"]["gmd:contact"]["gmd:CI_ResponsibleParty"]["gmd:organisationName"]["gco:CharacterString"] = value
@@ -55,8 +60,14 @@ class ISO19139:
   def purpose(self, value):
     self.mydict["gmd:MD_Metadata"]["gmd:identificationInfo"]["gmd:MD_DataIdentification"]["gmd:purpose"]["gco:CharacterString"] = value
 
-  def PIfullname(self, value):
-    self.mydict["gmd:MD_Metadata"]["gmd:identificationInfo"]["gmd:MD_DataIdentification"]["gmd:pointOfContact"][0]["gmd:CI_ResponsibleParty"]["gmd:individualName"]["gco:CharacterString"] = value
+  def PIfullname(self, value, orcid=None):
+    party = self.mydict["gmd:MD_Metadata"]["gmd:identificationInfo"]["gmd:MD_DataIdentification"]["gmd:pointOfContact"][0]["gmd:CI_ResponsibleParty"]
+    if value:
+      party["gmd:individualName"] = individual_name(value, orcid)
+    else:
+      # an organisation (creator_type institution): organisationName only,
+      # so DataCite gets an organizational author, not a person
+      party.pop("gmd:individualName", None)
 
   def PIorganisation(self, value):
     self.mydict["gmd:MD_Metadata"]["gmd:identificationInfo"]["gmd:MD_DataIdentification"]["gmd:pointOfContact"][0]["gmd:CI_ResponsibleParty"]["gmd:organisationName"]["gco:CharacterString"] = value
@@ -73,7 +84,10 @@ class ISO19139:
     point_of_contacts = self.mydict["gmd:MD_Metadata"]["gmd:identificationInfo"]["gmd:MD_DataIdentification"]["gmd:pointOfContact"]
     del point_of_contacts[1]
 
-  def addPoC(self, name, email, organisation):
+  def addPoC(self, name, email, organisation, role="author", orcid=None):
+    # role: an ISO CI_RoleCode (contributors.iso_role); the creator and
+    # contributors without a role are "author". orcid: a valid ORCID iD
+    # (contributors.normalize_orcid) or None
 
     data_identification = (
         self.mydict["gmd:MD_Metadata"]
@@ -89,11 +103,16 @@ class ISO19139:
 
         poc = point_of_contacts[1]["gmd:CI_ResponsibleParty"]
 
-        poc["gmd:individualName"]["gco:CharacterString"] = name
+        if name:
+            poc["gmd:individualName"] = individual_name(name, orcid)
+        else:
+            poc.pop("gmd:individualName", None)   # an organisation
 
         poc["gmd:organisationName"]["gco:CharacterString"] = organisation
 
         poc["gmd:contactInfo"]["gmd:CI_Contact"]["gmd:address"]["gmd:CI_Address"]["gmd:electronicMailAddress"]["gco:CharacterString"] = email
+
+        poc["gmd:role"]["gmd:CI_RoleCode"]["@codeListValue"] = role
 
         self._first_poc_used = True
 
@@ -104,9 +123,7 @@ class ISO19139:
     point_of_contacts.append(
         {
             "gmd:CI_ResponsibleParty": {
-                "gmd:individualName": {
-                    "gco:CharacterString": name
-                },
+                "gmd:individualName": individual_name(name, orcid),
 
                 "gmd:organisationName": {
                     "gco:CharacterString": organisation
@@ -127,12 +144,14 @@ class ISO19139:
                 "gmd:role": {
                     "gmd:CI_RoleCode": {
                         "@codeList": "http://standards.iso.org/iso/19139/resources/gmxCodelists.xml#CI_RoleCode",
-                        "@codeListValue": "author"
+                        "@codeListValue": role
                     }
                 }
             }
         }
     )
+    if not name:   # an organisation
+        point_of_contacts[-1]["gmd:CI_ResponsibleParty"].pop("gmd:individualName")
  
   #def PoCfullname(self, value, index):
   #  self.mydict["gmd:MD_Metadata"]["gmd:identificationInfo"]["gmd:MD_DataIdentification"]["gmd:pointOfContact"][1]["gmd:CI_ResponsibleParty"]["gmd:individualName"]["gco:CharacterString"] = value
@@ -375,6 +394,15 @@ class ISO19139:
     f.write(text)
     f.close()
 
+def individual_name(name, orcid=None):
+  """gmd:individualName content: the name, as a gmx:Anchor linking to the
+  person's ORCID when there is one (read by GeoNetwork's DataCite crosswalk
+  as the name; the link is the ORCID nameIdentifier)."""
+  if orcid:
+    return {"gmx:Anchor": {"@xlink:href": f"https://orcid.org/{orcid}", "#text": name}}
+  return {"gco:CharacterString": name}
+
+
 # ISO 19139 element order (xmltodict keeps dict order = XML order)
 MD_METADATA_ORDER = [
   "gmd:fileIdentifier", "gmd:language", "gmd:characterSet", "gmd:parentIdentifier",
@@ -495,7 +523,7 @@ def _norm(text):
 
 
 def _contact_values(point_of_contacts):
-  """Contacts as sorted [name, organisation, email, role] lists, normalized
+  """Contacts as sorted [name, organisation, email, role(, orcid link)] lists, normalized
   (case and spaces), so the same people in another order compare equal."""
   result = []
   for item in _as_list(point_of_contacts):
@@ -505,10 +533,17 @@ def _contact_values(point_of_contacts):
     contact = ((party.get("gmd:contactInfo") or {}).get("gmd:CI_Contact") or {})
     address = ((contact.get("gmd:address") or {}).get("gmd:CI_Address") or {})
     role = ((party.get("gmd:role") or {}).get("gmd:CI_RoleCode") or {})
-    result.append([_norm(_node_text(party.get("gmd:individualName"))).lower(),
-                   _norm(_node_text(party.get("gmd:organisationName"))).lower(),
-                   _norm(_node_text(address.get("gmd:electronicMailAddress"))).lower(),
-                   (role.get("@codeListValue") or "") if isinstance(role, dict) else ""])
+    values = [_norm(_node_text(party.get("gmd:individualName"))).lower(),
+              _norm(_node_text(party.get("gmd:organisationName"))).lower(),
+              _norm(_node_text(address.get("gmd:electronicMailAddress"))).lower(),
+              (role.get("@codeListValue") or "") if isinstance(role, dict) else ""]
+    # the ORCID link of the name, only when there is one: contacts saved
+    # by earlier exports (4 values) still compare equal
+    anchor = (party.get("gmd:individualName") or {}).get("gmx:Anchor") if isinstance(party.get("gmd:individualName"), dict) else None
+    href = anchor.get("@xlink:href") if isinstance(anchor, dict) else None
+    if href:
+      values.append(href.strip())
+    result.append(values)
   return sorted(result)
 
 

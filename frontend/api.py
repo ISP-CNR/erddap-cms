@@ -12,6 +12,7 @@ import standardnames
 import urllib.parse
 import gcmd
 import units_check
+import contributors
 import base64
 import tempfile
 import netCDF4 as nc
@@ -21,7 +22,6 @@ from erddapy import ERDDAP
 import shutil
 import requests
 from pathlib import Path
-from institutes import institutes_list
 from logger_config import logger
 
 @app.after_request
@@ -115,6 +115,38 @@ def save(dataset):
                 "error": "contributor_name, contributor_email and contributor_institution must have "
                          f"the same number of ';'-separated entries (got {contributor_counts})"
             }, 400
+
+        # contributor_role (ISO codes) is parallel to the names too, but an
+        # old value kept as it was (EMSO roles, any length) is not checked
+        roles = _global_attribute('contributor_role')
+        if roles and _entry_count(roles) != contributor_counts['contributor_name']:
+            try:
+                with open(filepath, encoding='utf-8') as previous:
+                    previous_roles = iso_uuid.get_global_attribute(previous.read(), 'contributor_role')
+            except OSError:
+                previous_roles = None
+            if roles != previous_roles:
+                return {
+                    "error": "contributor_role must have one entry per contributor_name "
+                             f"(got {_entry_count(roles)} roles for {contributor_counts['contributor_name']} names)"
+                }, 400
+
+        # ORCID iDs (optional): one entry per contributor, each empty or a
+        # valid ORCID (format and check digit)
+        orcids = _global_attribute('contributor_orcid')
+        if orcids:
+            entries = [v.strip() for v in orcids.split(';')]
+            if len(entries) != contributor_counts['contributor_name']:
+                return {
+                    "error": "contributor_orcid must have one entry (possibly empty) per contributor_name "
+                             f"(got {len(entries)} for {contributor_counts['contributor_name']} names)"
+                }, 400
+        else:
+            entries = []
+        bad = [v for v in entries + [_global_attribute('creator_orcid').strip()]
+               if v and contributors.normalize_orcid(v) is None]
+        if bad:
+            return {"error": f"not a valid ORCID iD: {', '.join(bad)} (expected e.g. 0000-0002-1825-0097)"}, 400
 
     # standard_name is optional and kept only if it is a CF standard name
     # (same rule as the edit page, here also for the XML tab)
@@ -788,13 +820,23 @@ def dataset_generate_iso19139():
   iso_metadata.title(attribute('title'))
   iso_metadata.lineage(attribute('history'))
 
-  iso_metadata.metadata_creator_name(attribute('creator_name'))
-  iso_metadata.metadata_organization_name(attribute('institution'))
+  # creator_type "institution" (or "group"): creator_name is an
+  # organisation, written as organisationName only (no person's name), so
+  # GeoNetwork and DataCite do not take it for a person
+  creator_is_org = contributors.creator_is_organisation(attribute('creator_type'))
+  creator_name = attribute('creator_name') if isinstance(attribute('creator_name'), str) else ""
+  creator_org = creator_name if creator_is_org else attribute('institution')
+
+  iso_metadata.metadata_creator_name("" if creator_is_org else creator_name)
+  iso_metadata.metadata_organization_name(creator_org)
   iso_metadata.metadata_creator_email(attribute('creator_email'))
 
-  iso_metadata.PIfullname(attribute('creator_name'))
+  # ORCID iDs: the name is written as a link to orcid.org (gmx:Anchor);
+  # missing or not valid -> plain name. An organisation has none.
+  creator_orcid = None if creator_is_org else (contributors.normalize_orcid(attribute('creator_orcid')) or None)
+  iso_metadata.PIfullname("" if creator_is_org else creator_name, creator_orcid)
   iso_metadata.PIemail(attribute('creator_email'))
-  iso_metadata.PIorganisation(attribute('institution'))
+  iso_metadata.PIorganisation(creator_org)
   
   
   
@@ -811,6 +853,10 @@ def dataset_generate_iso19139():
   names = contributor_list('contributor_name')
   emails = contributor_list('contributor_email')
   institutions = contributor_list('contributor_institution')
+  # ISO CI_RoleCode per contributor; missing or not ISO (EMSO's
+  # "DataManager") -> author, as before roles existed
+  roles = contributor_list('contributor_role')
+  orcids = contributor_list('contributor_orcid')
   
 
   app.logger.info("contributor_institution: %r", institutions)
@@ -822,11 +868,11 @@ def dataset_generate_iso19139():
   creator = creator.strip() if isinstance(creator, str) else ""
   if creator:
     creator_email = attribute('creator_email')
-    creator_institution = attribute('institution')
     iso_metadata.addPoC(
-        creator,
+        "" if creator_is_org else creator,
         creator_email if isinstance(creator_email, str) else "",
-        creator_institution if isinstance(creator_institution, str) else ""
+        creator_org if isinstance(creator_org, str) else "",
+        orcid=creator_orcid
     )
 
   for i, name in enumerate(names):
@@ -841,7 +887,9 @@ def dataset_generate_iso19139():
     iso_metadata.addPoC(
         name,
         emails[i] if i < len(emails) else "",
-        institutions[i] if i < len(institutions) else ""
+        institutions[i] if i < len(institutions) else "",
+        contributors.iso_role(roles[i] if i < len(roles) else None),
+        orcid=contributors.normalize_orcid(orcids[i] if i < len(orcids) else None) or None
     )
 
   iso_metadata.drop_unused_contributor_poc()
@@ -969,13 +1017,15 @@ def dataset_downloadnc():
     
   return { "link" : f"{request.host_url}{URL_PATH.strip('/')}/nc/{filename}" }
 
-@app.route(f"{URL_PATH}/api/data/search")
-def search_data():
-    data=institutes_list
-    query = request.args.get('q', '').lower()  # Get search query from URL parameters
-    # Filter results based on query (searching in both keys and values)
-    results = {key: value for key, value in data.items() if query in key.lower() or query in value.lower()}
-    return jsonify(results) 
+@app.route(f"{URL_PATH}/api/contributors/suggest")
+@multiauth.login_required
+@multiauth.active_required
+def contributors_suggest():
+  # edit page, contributors table: people already written in the other
+  # datasets of this CMS (creator and contributors), with email and
+  # institution, for 3+ letters of a name
+  people = contributors.people_in_dir(xmldir, request.args.get('exclude'))
+  return jsonify(contributors.match_people(people, request.args.get('q', '')))
 
 
 @app.route(f"{URL_PATH}/api/gcmd/keywords")

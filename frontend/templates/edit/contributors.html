@@ -1,0 +1,112 @@
+{# Contributors: one row per person (edit.js builds the rows from
+   contributors_data). Saved as the parallel ";"-separated global attributes
+   contributor_name, contributor_email, contributor_institution and
+   contributor_role (ISO CI_RoleCode), filled into the hidden inputs below on
+   save. The creator is edited in its own fields and only shown here. #}
+{# a collapsible card at the end of the global attributes: the header says
+   how many contributors and whether something must be fixed (edit.js opens
+   it when there is) #}
+<div class="card mb-3" id="contributors_group">
+  <button type="button" class="card-header btn text-start d-flex align-items-center gap-2 collapsed"
+          data-bs-toggle="collapse" data-bs-target="#contributors_body"
+          aria-expanded="false" aria-controls="contributors_body">
+    <span class="fw-bold">Contributors *</span>
+    <span id="contributors_summary" class="small text-muted"></span>
+    <span id="contributors_status" class="badge d-none"></span>
+    <i class="bi bi-chevron-down ms-auto"></i>
+  </button>
+  <div id="contributors_body" class="collapse">
+  <div class="card-body">
+  <p class="small text-muted mb-2">One row per person; drag <i class="bi bi-grip-vertical"></i> to change the order of the authors.</p>
+  <div class="table-responsive">
+    {# fixed layout: long creator names/emails wrap instead of pushing
+       the role and delete columns out of view #}
+    <table class="table table-sm align-middle mb-1" id="contributors_table" style="table-layout: fixed; min-width: 66rem">
+      <thead class="small text-muted">
+        <tr>
+          <th style="width: 2rem"></th>
+          <th style="width: 19%">Name</th>
+          <th style="width: 19%">Email</th>
+          <th style="width: 21%">Institution <span title="From ROR, the Research Organization Registry">*</span></th>
+          <th style="width: 14%"><img src="{{ url_for('static', filename='img/orcid-id.svg') }}" alt="" width="14" height="14" class="align-text-bottom"> ORCID iD <span class="fw-normal">(optional)</span></th>
+          <th>Role</th>
+          <th style="width: 2.5rem"></th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr id="contributors_creator_row" class="table-light">
+          <td class="text-muted"><i class="bi bi-lock" title="The creator is always the first author"></i></td>
+          <td>
+            <span id="contributors_creator_name" class="fw-semibold text-break"></span>
+            <div><span class="badge text-bg-secondary fw-normal" id="contributors_creator_badge">Creator &middot; first author</span></div>
+          </td>
+          <td class="small text-break" id="contributors_creator_email"></td>
+          <td class="small text-break" id="contributors_creator_institution"></td>
+          <td>
+            {# creator_orcid has no field of its own: edited here #}
+            <input type="text" class="form-control form-control-sm contributor-orcid" id="contributors_creator_orcid"
+                   name="creator_orcid_input" placeholder="0000-0000-0000-0000" autocomplete="off"
+                   value="{{ contributors_data.creator_orcid }}">
+          </td>
+          <td class="small text-muted">principalInvestigator + author<br><span class="fst-italic">edit in creator_name, creator_email, institution, creator_type</span></td>
+          <td></td>
+        </tr>
+        <tr id="contributors_creator_messages" class="contributor-messages d-none"><td colspan="7" class="pt-0 border-top-0"></td></tr>
+      </tbody>
+      <tbody id="contributors_rows"></tbody>
+    </table>
+  </div>
+  <button type="button" class="btn btn-sm btn-outline-primary" id="contributors_add">
+    <i class="fa-solid fa-circle-plus"></i> Add contributor
+  </button>
+  <div id="contributors_none" class="small text-danger mt-1 d-none">Add at least one contributor.</div>
+  <div class="small text-muted mt-1">* Institution: type to search <a href="https://ror.org" target="_blank" rel="noopener">ROR</a>
+    (Research Organization Registry) by name, English name or acronym (e.g. "polar sciences", "ISMAR").</div>
+
+  {# yellow, like the other notes of the edit page; closed by default, the
+     header says how many authors and contributors (edit.js) #}
+  <div class="card border-warning mt-3" id="contributors_doi_preview" style="background-color: #fff3cd">
+    <button type="button" class="card-header btn text-start small d-flex align-items-center gap-2 border-0 collapsed"
+            style="background-color: #fff3cd"
+            data-bs-toggle="collapse" data-bs-target="#contributors_doi_body"
+            aria-expanded="false" aria-controls="contributors_doi_body">
+      <span class="fw-bold">DOI preview</span>
+      <span id="contributors_doi_summary" class="text-muted"></span>
+      <i class="bi bi-chevron-down ms-auto"></i>
+    </button>
+    <div id="contributors_doi_body" class="collapse">
+    <div class="card-body pt-0 pb-2 small">
+      <div class="text-muted mb-2">The DOI is optional: it is requested in GeoNetwork after publishing. If it is, DataCite shows:</div>
+      <div class="mb-2"><span class="text-muted">Citation:</span>
+        <span id="contributors_doi_citation" data-publisher="{{ PUBLISHER_NAME }}" data-year="{{ (data.dataset.created_at or '')[:4] }}"></span></div>
+      <div class="text-muted">Authors, in this order</div>
+      <ol id="contributors_doi_authors" class="mb-2 ps-4"></ol>
+      <div id="contributors_doi_contributors_line">
+        <div class="text-muted">Other contributors</div>
+        <ul id="contributors_doi_contributors" class="mb-2 ps-4"></ul>
+      </div>
+      <div class="fw-bold mt-2">How the roles are used</div>
+      <ul class="mb-0 ps-4">
+        <li>The creator is always the first author.</li>
+        <li><b>Authors:</b> author, principalInvestigator, pointOfContact, custodian
+          (and contributors without a role).</li>
+        <li><b>Other contributors:</b> every other role, with the type GeoNetwork already uses for it:
+          originator &rarr; Producer, processor &rarr; Editor, resourceProvider &rarr; Distributor, owner &rarr; RightsHolder.</li>
+        <li>The order of the rows is the order of the authors: drag them to change it.</li>
+      </ul>
+    </div>
+    </div>
+  </div>
+
+  </div>
+  </div>
+
+  {# what is saved: filled by edit.js (syncContributorInputs) #}
+  <input type="hidden" id="global_contributor_name" name="contributor_name" value="">
+  <input type="hidden" id="global_contributor_email" name="contributor_email" value="">
+  <input type="hidden" id="global_contributor_institution" name="contributor_institution" value="">
+  <input type="hidden" id="global_contributor_role" name="contributor_role" value="">
+  <input type="hidden" id="global_contributor_orcid" name="contributor_orcid" value="">
+  <input type="hidden" id="global_creator_orcid" name="creator_orcid" value="">
+  <script type="application/json" id="contributors_data">{{ contributors_data | tojson }}</script>
+</div>

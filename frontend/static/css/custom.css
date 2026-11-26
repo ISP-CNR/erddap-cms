@@ -261,3 +261,10 @@ label[for=dt-length-0]
   background: #ffc107;
   color: #000;
 }
+
+/* edit page, contributors table: wrap long creator names/emails (addons.css
+   keeps every table cell on one line) */
+#contributors_table td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

@@ -1,0 +1,230 @@
+"""
+Contributors of a dataset: the ERDDAP global attributes contributor_name,
+contributor_email, contributor_institution and contributor_role are
+";"-separated lists, parallel by position (one entry per person).
+
+contributor_role holds ISO 19115 CI_RoleCode values (the same codes
+GeoNetwork uses). A missing role, or a value that is not an ISO code (ISP's
+EMSO datasets have "DataManager; Supervisor; Researcher"), counts as
+"author", as before roles existed.
+
+Also the name suggestions of the edit page: people already written in the
+other datasets of this CMS, with their email and institution.
+"""
+import glob
+import os
+import re
+import unicodedata
+
+import iso_uuid
+
+# ISO 19115 CI_RoleCode values offered on the edit page, with a short
+# explanation for the role menu
+ISO_ROLES = {
+    "author": "wrote it",
+    "principalInvestigator": "principal investigator",
+    "originator": "collected the data",
+    "processor": "processed the data",
+    "custodian": "manages the data",
+    "pointOfContact": "contact for questions",
+    "resourceProvider": "provides the data",
+    "owner": "owns the data",
+}
+DEFAULT_ROLE = "author"
+
+# DOI (DataCite): these roles are creators (authors), every other role is a
+# DataCite contributor of the given contributorType
+DOI_AUTHOR_ROLES = ("author", "principalInvestigator", "pointOfContact", "custodian")
+DATACITE_CONTRIBUTOR_TYPES = {
+    "originator": "Producer",
+    "processor": "Editor",
+    "resourceProvider": "Distributor",
+    "owner": "RightsHolder",
+}
+
+_ROLE_BY_LOWER = {code.lower(): code for code in ISO_ROLES}
+
+# ORCID iD, bare or as a link: 0000-0002-1825-0097, https://orcid.org/0000-0002-1825-0097
+_ORCID_RE = re.compile(r"^(?:https?://(?:www\.)?orcid\.org/)?(\d{4})-?(\d{4})-?(\d{4})-?(\d{3}[\dX])/?$", re.I)
+ORCID_URL = "https://orcid.org/"
+
+
+def _orcid_check_digit(digits):
+    """ISO 7064 MOD 11-2 check character of the first 15 digits."""
+    total = 0
+    for d in digits:
+        total = (total + int(d)) * 2
+    result = (12 - total % 11) % 11
+    return "X" if result == 10 else str(result)
+
+
+def normalize_orcid(value):
+    """An ORCID iD as 0000-0002-1825-0097 (from the bare iD or its orcid.org
+    link); "" when empty, None when it is not a valid ORCID (wrong format or
+    check digit)."""
+    if not isinstance(value, str) or not value.strip():
+        return ""
+    match = _ORCID_RE.match(value.strip())
+    if not match:
+        return None
+    groups = [g.upper() for g in match.groups()]
+    digits = "".join(groups)
+    if _orcid_check_digit(digits[:15]) != digits[15]:
+        return None
+    return "-".join(groups)
+
+
+def iso_role(value):
+    """The ISO CI_RoleCode for one contributor_role entry: the code itself
+    (any case), "author" when missing or not an ISO code."""
+    if not isinstance(value, str):
+        return DEFAULT_ROLE
+    return _ROLE_BY_LOWER.get(value.strip().lower(), DEFAULT_ROLE)
+
+
+def creator_is_organisation(creator_type):
+    """ACDD creator_type "institution" or "group": the creator is not a
+    person (creator_name is the name of the organisation)."""
+    return isinstance(creator_type, str) and creator_type.strip().lower() in ("institution", "group")
+
+
+def split_list(value):
+    """A ";"-separated attribute as a list of stripped entries ([] when
+    missing; ERDDAP gives None, pandas NaN)."""
+    if not isinstance(value, str) or not value.strip():
+        return []
+    return [item.strip() for item in value.split(";")]
+
+
+def contributor_rows(names, emails, institutions, roles, orcids=None):
+    """One dict per person from the parallel attributes (strings or None):
+    name, email, institution, orcid (as written), role (ISO code for the
+    menu) and raw_role (the entry as written, kept on save unless the role
+    is changed). Entries empty in name, email and institution are dropped."""
+    names, emails, institutions, roles, orcids = (
+        split_list(v) for v in (names, emails, institutions, roles, orcids))
+    rows = []
+    for i in range(max(len(names), len(emails), len(institutions), 0)):
+        def at(items):
+            return items[i] if i < len(items) else ""
+        row = {"name": at(names), "email": at(emails), "institution": at(institutions),
+               "orcid": at(orcids), "raw_role": at(roles)}
+        if not (row["name"] or row["email"] or row["institution"]):
+            continue
+        row["role"] = iso_role(row["raw_role"])
+        rows.append(row)
+    return rows
+
+
+# ---- name suggestions -------------------------------------------------------
+
+def _fold(text):
+    """Lower case, without accents and extra spaces: "Dòe  A" -> "doe a"."""
+    text = unicodedata.normalize("NFKD", text or "")
+    text = "".join(c for c in text if not unicodedata.combining(c))
+    return " ".join(text.casefold().split())
+
+
+def people_in_xml(xml_text):
+    """(name, email, institution, orcid) of the creator and the contributors
+    of one dataset's XML; orcid is "" when missing or not valid. Entries with
+    a comma ("A, B, C" in one badge) are left out: one person per entry."""
+    def attr(name):
+        try:
+            return iso_uuid.get_global_attribute(xml_text, name)
+        except Exception:
+            return None
+
+    people = []
+    creator = (attr("creator_name") or "").strip()
+    if creator:
+        people.append((creator, (attr("creator_email") or "").strip(), (attr("institution") or "").strip(),
+                       normalize_orcid(attr("creator_orcid")) or ""))
+    for row in contributor_rows(attr("contributor_name"), attr("contributor_email"),
+                                attr("contributor_institution"), None, attr("contributor_orcid")):
+        people.append((row["name"], row["email"], row["institution"], normalize_orcid(row["orcid"]) or ""))
+    return [p for p in people if p[0] and "," not in p[0]]
+
+
+def collect_people(xml_texts=(), people_lists=None):
+    """Distinct people of many datasets' XMLs (or of lists already taken
+    from them with people_in_xml): [{name, email, institution, orcid, count}],
+    most used first. The same name in different cases is one person, shown
+    as its most used spelling with capitals; each different email of a
+    person is its own suggestion."""
+    if people_lists is None:
+        people_lists = [people_in_xml(text) for text in xml_texts]
+    groups = {}
+    for listed in people_lists:
+        for name, email, institution, orcid in listed:
+            key = (_fold(name), email.lower())
+            group = groups.setdefault(key, {"names": {}, "institutions": {}, "orcids": {},
+                                            "email": email, "count": 0})
+            group["names"][name] = group["names"].get(name, 0) + 1
+            if institution:
+                group["institutions"][institution] = group["institutions"].get(institution, 0) + 1
+            if orcid:
+                group["orcids"][orcid] = group["orcids"].get(orcid, 0) + 1
+            group["count"] += 1
+
+    def best(counts, prefer=lambda s: True):
+        if not counts:
+            return ""
+        return max(counts, key=lambda s: (prefer(s), counts[s]))
+
+    people = []
+    for group in groups.values():
+        people.append({
+            # "mario rossi" is a typing slip, "Mario Rossi" the name
+            "name": best(group["names"], prefer=lambda s: s != s.lower()),
+            "email": group["email"],
+            "institution": best(group["institutions"]),
+            "orcid": best(group["orcids"]),
+            "count": group["count"],
+        })
+    people.sort(key=lambda p: (-p["count"], _fold(p["name"])))
+    return people
+
+
+def match_people(people, query, limit=10):
+    """People whose name (any word, or the whole name) starts with query,
+    ignoring case and accents; nothing for fewer than 3 letters."""
+    q = _fold(query)
+    if len(q) < 3:
+        return []
+    found = []
+    for p in people:
+        name = _fold(p["name"])
+        if name.startswith(q) or any(word.startswith(q) for word in re.split(r"[\s\-']+", name)):
+            found.append(p)
+    return found[:limit]
+
+
+_DATASET_ID_RE = re.compile(r'<dataset\b[^>]*\bdatasetID="([^"]*)"')
+_file_cache = {}   # path -> (mtime, datasetID, people)
+
+
+def people_in_dir(xml_dir, exclude_dataset_id=None):
+    """collect_people over every dataset XML in xml_dir, except the dataset
+    exclude_dataset_id (the one being edited). Each file is read again only
+    when it changes."""
+    lists = []
+    paths = glob.glob(os.path.join(xml_dir, "*.xml"))
+    for path in paths:
+        try:
+            mtime = os.path.getmtime(path)
+            cached = _file_cache.get(path)
+            if not cached or cached[0] != mtime:
+                with open(path, encoding="utf-8", errors="replace") as f:
+                    text = f.read()
+                match = _DATASET_ID_RE.search(text)
+                cached = (mtime, match.group(1) if match else None, people_in_xml(text))
+                _file_cache[path] = cached
+        except OSError:
+            continue
+        if exclude_dataset_id and cached[1] == exclude_dataset_id:
+            continue
+        lists.append(cached[2])
+    for gone in set(_file_cache) - set(paths):
+        del _file_cache[gone]
+    return collect_people(people_lists=lists)

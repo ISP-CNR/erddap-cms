@@ -1,44 +1,52 @@
 // This file is included id layout.html which is used in all the pages so its loaded for the entire website.
 
+// institute picker: ROR (Research Organization Registry, ror.org), searched
+// from the browser. The saved value is the organisation's ROR display name
+// (e.g. "Istituto di Scienze Polari"); the menu also shows its English name,
+// acronym and country, so it can be found by any of them.
+// Also used for the contributors table on the edit page (edit.js).
+function initInstituteSelect(el, extraOptions = {}) {
+  const maxItems = $(el).is('[multiple]') ? null : 1
+  return new TomSelect(el, Object.assign({
+    valueField: 'name',
+    labelField: 'name',
+    maxItems: maxItems,
+    duplicates: maxItems === null,
+    hideSelected: false,
+    searchField: [],   // ROR does the search
+    render: {
+      option: (data, escape) => {
+        const details = [data.english, data.acronym, data.country].filter(Boolean).map(escape).join(' \u00b7 ');
+        return `<div><div>${escape(data.name)}</div>` +
+               (details ? `<div class="small text-muted">${details}</div>` : '') + '</div>';
+      },
+    },
+    load: function(query, callback) {
+      if (!query.length) return callback();
+      this.clearOptions();
+      fetch(`https://api.ror.org/v2/organizations?query=` + encodeURIComponent(query))
+        .then(response => response.json())
+        .then(json => {
+          callback((json.items || []).map(x => {
+            const name = type => x.names.find(n => n.types.includes(type));
+            const english = x.names.find(n => n.types.includes('label') && n.lang === 'en')?.value;
+            const display = name('ror_display')?.value;
+            return {
+              name: display,
+              english: english && english !== display ? english : '',
+              acronym: name('acronym')?.value || '',
+              country: x.locations?.[0]?.geonames_details?.country_name || '',
+            };
+          }).filter(x => x.name));
+        })
+        .catch(() => callback([]));
+    }
+  }, extraOptions));
+}
+
 $(document).ready(() => {
   $('.select-institute').each(function(index){
-    const maxItems = $(this).is('[multiple]') ? null : 1
-    new TomSelect($(this), {
-      valueField: 'name', // the key of JSON response to take as value
-      labelField: 'name', // the key of the JSON response to take as label
-      maxItems: maxItems,
-      // contributor_institution has one entry per contributor, in the same
-      // order as contributor_name, so several can share the same institute
-      duplicates: maxItems === null,
-      hideSelected: false,
-      searchField: [],
-      load: function(query, callback) {
-        if (!query.length) return callback();
-        this.clearOptions();
-  
-        var url =  `${URL_PATH}/api/data/search?q=` + encodeURIComponent(query);
-        fetch(url)
-            .then(response => response.json())
-            .then(json => {
-              callback(Object.entries(json).map(([key, name]) => ({ key, name })));
-          })
-          .catch(() => {
-              callback([]);
-          });
-  
-        var url =  `https://api.ror.org/v2/organizations?query.advanced=` + encodeURIComponent(query);
-        fetch(url)
-            .then(response => response.json())
-            .then(json => {
-               callback(json.items.map(x => ({ 
-                   name: x.names.find(n => n.types.includes('ror_display'))?.value
-               })));
-          })
-          .catch(() => {
-              callback([]);
-          });
-        }
-    });
+    initInstituteSelect(this);
   })
 
   // GCMD Science Keywords picker (edit page, "keywords" global attribute).
@@ -105,21 +113,6 @@ $(document).ready(() => {
     if (clear) clear.addEventListener('click', event => {
       event.preventDefault();
       ts.clear();
-    });
-  })
-
-  // contributor_name / contributor_email on the edit page: one badge per
-  // contributor, saved as a ";"-separated list (edit.js); pasting
-  // "a;b;c" makes three badges
-  $('.select-person-list').each(function(index){
-    new TomSelect(this, {
-      create: true,
-      persist: false,
-      createOnBlur: true,
-      duplicates: true,
-      delimiter: ';',
-      splitOn: /\s*;\s*/,
-      plugins: ['remove_button'],
     });
   })
 

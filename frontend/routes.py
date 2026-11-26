@@ -13,6 +13,7 @@ import xarray as xr
 
 import standardnames
 import gcmd
+import contributors
 
 
 from flask_mail import Mail, Message
@@ -214,8 +215,29 @@ def edit(dataset):
         names += [a.get('#text') for a in atts if a.get('@name') == 'standard_name']
     gcmd_suggestions = gcmd.suggest_from_standard_names(names)
 
+    # contributors table: one row per person from the parallel ";" lists
+    def global_attribute(name):
+      try:
+        return iso_uuid.get_global_attribute(text, name)
+      except Exception:
+        return None
+    contributor_role = global_attribute('contributor_role')
+    contributor_rows = contributors.contributor_rows(
+      global_attribute('contributor_name'), global_attribute('contributor_email'),
+      global_attribute('contributor_institution'), contributor_role,
+      global_attribute('contributor_orcid'))
+    contributors_data = {
+      "rows": contributor_rows,
+      # written back as it was unless a role is changed (EMSO values)
+      "original_role": contributor_role,
+      # creator_orcid is edited in the table's creator row
+      "creator_orcid": global_attribute('creator_orcid') or "",
+      "roles": contributors.ISO_ROLES,
+      "doi_author_roles": contributors.DOI_AUTHOR_ROLES,
+      "datacite_types": contributors.DATACITE_CONTRIBUTOR_TYPES,
+    }
 
-    return render_template('edit.html', data=data, standard_names=CF_STANDARD_NAME_OPTIONS, cf_standard_name_vocabulary=standardnames.CF_STANDARD_NAME_VOCABULARY, gcmd_suggestions=gcmd_suggestions, split_gcmd_keywords=gcmd.split_gcmd, back_path=back_path, dashboard_url=DASHBOARD_URL)
+    return render_template('edit.html', data=data, standard_names=CF_STANDARD_NAME_OPTIONS, cf_standard_name_vocabulary=standardnames.CF_STANDARD_NAME_VOCABULARY, gcmd_suggestions=gcmd_suggestions, split_gcmd_keywords=gcmd.split_gcmd, contributors_data=contributors_data, back_path=back_path, dashboard_url=DASHBOARD_URL)
 
 @app.route(f"{URL_PATH}/guide")
 @multiauth.login_required
