@@ -769,8 +769,14 @@ def dataset_generate_iso19139():
 
   iso_metadata = ISO19139(record_uuid)
 
-  iso_metadata.publisher_name(attribute('publisher_name'))
-  iso_metadata.publisher_url(attribute('publisher_url'), attribute('publisher_name'))
+  # the publisher (GeoNetwork distributor, DataCite publisher, mandatory for a
+  # DOI) is always this instance's data center, as for new datasets
+  # (utils.py, PUBLISHER_NAME/PUBLISHER_URL): a dataset without publisher_name
+  # used to export an empty one, and some datasets name a person there
+  publisher = os.environ.get('PUBLISHER_NAME') or attribute('publisher_name')
+  publisher_url = os.environ.get('PUBLISHER_URL') or attribute('publisher_url')
+  iso_metadata.publisher_name(publisher)
+  iso_metadata.publisher_url(publisher_url, publisher)
 
   iso_metadata.abstract(attribute('summary'))
   # the license code without the embargo note: the embargo is written as
