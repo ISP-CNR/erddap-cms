@@ -371,10 +371,19 @@ def reduce_generated_keywords(dataset_dict):
   inside a kept compound ("ålesund" next to "ny-ålesund"). Escaped letters
   ("\\u00e5") are written as letters. Used at creation and for cleaning
   existing datasets. `dataset_dict` is the parsed <dataset> node; returns
-  the new value, or None if the dataset has no keywords.
+  the new value, or None if the dataset has no keywords or must be left as
+  it is.
+
+  A dataset with `keywords_uri` (EMSO and other controlled-vocabulary
+  datasets) is never touched: its keywords are written by hand, each one
+  paired by position with a URI and a `keywords_type`, so dropping or
+  rewriting any of them breaks those lists.
   """
   atts = {a.get("@name"): a.get("#text") or "" for a in _as_list((dataset_dict.get("addAttributes") or {}).get("att"))}
   if not atts.get("keywords"):
+    return None
+  source_atts = {a.get("@name"): a.get("#text") or "" for a in _as_list((dataset_dict.get("sourceAttributes") or {}).get("att"))}
+  if (atts.get("keywords_uri") or source_atts.get("keywords_uri") or "").strip():
     return None
   title = set(_words(atts.get("title")))
   generated = set(_words(atts.get("institution")) + _words(atts.get("summary")))

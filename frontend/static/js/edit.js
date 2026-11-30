@@ -378,7 +378,10 @@ function generateXMLfromForm() {
       data.dataset.addAttributes['#'].push({
         "att": { "@name": "keywords_vocabulary", "#": "GCMD Science Keywords" }
       });
-    } else if (hasGcmd) {
+    } else if (hasGcmd && !keywordsVocabulary.value.trim()) {
+      // only when empty: a dataset may declare several vocabularies (EMSO:
+      // "GCMD Science Keywords, Observatories of the Seas Ontology, ..."),
+      // paired by position with keywords_vocabulary_uri - never overwrite them
       keywordsVocabulary.value = "GCMD Science Keywords";
     }
   }

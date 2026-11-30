@@ -113,3 +113,33 @@ def test_topic_standard_names_drop_coordinates_and_flags():
              "quality control flags", "sea_water_temperature", "quality_flag", "latitude",
              "longitude", "platform_id", "status_flag"]
     assert gcmd.topic_standard_names(names) == ["eastward_sea_water_velocity", "sea_water_temperature"]
+
+
+def _dataset(keywords, extra_atts=(), source_atts=()):
+  atts = [{"@name": "keywords", "#text": keywords}] + [{"@name": n, "#text": v} for n, v in extra_atts]
+  dataset = {"addAttributes": {"att": atts},
+             "dataVariable": [{"sourceName": "sea_water_temperature", "destinationName": "sea_water_temperature"}]}
+  if source_atts:
+    dataset["sourceAttributes"] = {"att": [{"@name": n, "#text": v} for n, v in source_atts]}
+  return dataset
+
+
+EMSO_KEYWORDS = "E2M3A, EARTH SCIENCE > OCEANS > OCEAN TEMPERATURE > WATER TEMPERATURE, mooring, sea_water_temperature"
+EMSO_URIS = ("https://w3id.org/earthsemantics/OSO#E2M3A "
+             "https://gcmd.earthdata.nasa.gov/kms/concept/46206e8c-8def-406f-9e62-da4e74633a58 "
+             "http://vocab.nerc.ac.uk/collection/L06/current/48/ "
+             "http://vocab.nerc.ac.uk/collection/P07/current/CFSN0335/")
+
+
+def test_keywords_with_uris_are_left_as_they_are(monkeypatch):
+  with_geonetwork(monkeypatch)
+  # each keyword is paired by position with a URI: nothing may be dropped or rewritten
+  assert gcmd.reduce_generated_keywords(_dataset(EMSO_KEYWORDS, [("keywords_uri", EMSO_URIS)])) is None
+  # GenerateDatasetsXml may leave keywords_uri only among the file's own attributes
+  assert gcmd.reduce_generated_keywords(_dataset(EMSO_KEYWORDS, source_atts=[("keywords_uri", EMSO_URIS)])) is None
+
+
+def test_keywords_without_uris_are_still_reduced(monkeypatch):
+  with_geonetwork(monkeypatch)
+  reduced = gcmd.reduce_generated_keywords(_dataset(EMSO_KEYWORDS, [("keywords_uri", "  ")]))
+  assert reduced is not None and "sea_water_temperature" not in reduced
