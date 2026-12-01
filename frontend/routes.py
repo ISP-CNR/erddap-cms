@@ -273,6 +273,7 @@ def user(id):
   user = multiauth.get_user(id)
   provider=multiauth.get_user_provider(id)
   if request.method == 'POST':
+    was_active = bool(user.active)
     user.admin = 'admin' in request.form and request.form['admin'] == "on"
     user.active = 'active' in request.form and request.form['active'] == "on"
     permissions = set(request.form.getlist('datasets[]'))
@@ -299,6 +300,24 @@ def user(id):
 
     if result == "ok":
       flash('User successfully updated', 'info')
+      # tell the user their account was enabled, so they don't have to keep
+      # trying to log in; best-effort, the update is already saved
+      if user.active and not was_active:
+        if user.email:
+          try:
+            subject = f'[{ERDDAP_BASE_URL}] ERDDAP CMS: your account was enabled'
+            sender = os.environ['ERDDAP_emailSender']
+            login_url = f"{ERDDAP_BASE_URL}{URL_PATH}/"
+            message = (
+              f"Hello {user.name},\n\n"
+              f"your account on the ERDDAP CMS has been enabled by an admin. "
+              f"You can now log in here:\n{login_url}\n"
+            )
+            send_mail(app.mailer, subject, message, sender, [user.email])
+          except Exception as e:
+            app.logger.warning(f"Account enabled notification mail failed: {e}")
+        else:
+          flash('User has no email on file, no notification was sent', 'warning')
     else:
       flash(result, 'danger')
 
