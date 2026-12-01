@@ -388,9 +388,13 @@ def get_user_provider(id):
 def update_user(user, new_password):
     if user.name == "":
         return "Empty name"
-    if user.email == "":
-        return "Empty email"
-    if not re.match(r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,7}\b', user.email):
+    # ORCID and SSO logins don't always expose an email: it's required only
+    # for local accounts, and checked only when there is one
+    if not user.email:
+        user.email = None
+        if get_user_provider(user.id) == "local":
+            return "Empty email"
+    elif not re.match(r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,7}\b', user.email):
         return "Email is not valid"
     if user.affiliation == "":
         return "Empty affiliation"

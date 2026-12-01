@@ -22,6 +22,38 @@ from flask_mail import Mail, Message
 mail = Mail(app)
 
 ## Site routing
+
+# endpoints a user with an incomplete profile can still reach
+PROFILE_EXEMPT_ENDPOINTS = {'profile', 'login', 'logout', 'static'}
+
+def missing_profile_fields(user):
+  # ORCID and SSO logins don't always give us an email or an affiliation,
+  # and an admin can enable such a user without them: the user fills them in
+  missing = []
+  if not user.email:
+    missing.append('email')
+  if not user.affiliation:
+    missing.append('affiliation')
+  return missing
+
+@app.before_request
+def require_complete_profile():
+  if request.endpoint is None or request.endpoint in PROFILE_EXEMPT_ENDPOINTS:
+    return None
+  if 'identifier' not in session:
+    return None
+  user = multiauth.current_user
+  if user is None or not user.is_active():
+    return None
+  missing = missing_profile_fields(user)
+  if not missing:
+    return None
+  message = f"Please complete your profile before continuing: {', '.join(missing)} missing."
+  if request.path.startswith(f"{URL_PATH}/api/"):
+    return jsonify({'error': message}), 403
+  flash(message, 'warning')
+  return redirect(url_for('profile'))
+
 @app.route(f"{URL_PATH}/")
 @multiauth.login_required
 @multiauth.load_and_authorize_datasets
@@ -393,22 +425,28 @@ def profile():
       new_password = request.form.get('password')
               
     elif provider=="orcid":
-      user.email = request.form.get('email')
-      user.affiliation = request.form['affiliation']
+      user.email = (request.form.get('email') or '').strip()
+      user.affiliation = request.form.get('affiliation', '')
      
     else:
-       user.affiliation = request.form['affiliation'] 
+       user.affiliation = request.form.get('affiliation', '')
    
     new_password = request.form.get('password')
-    
-    result = multiauth.update_user(user, new_password)
+
+    # on their own profile everyone needs an email and an affiliation
+    # (the admin's user page lets them be empty, see update_user)
+    missing = missing_profile_fields(user)
+    if missing:
+      result = f"Please fill in: {', '.join(missing)}"
+    else:
+      result = multiauth.update_user(user, new_password)
 
     if result == "ok":
       flash('User successfully updated', "info")
     else:
       flash(result, 'danger')
 
-  return render_template('user.html', user=user, datasets=get_datasets_list(multiauth.current_user), back_path=back_path)
+  return render_template('user.html', user=user, self_edit=True, datasets=get_datasets_list(multiauth.current_user), back_path=back_path)
 
 
 @app.route(f"{URL_PATH}/register", methods=['GET', 'POST'])

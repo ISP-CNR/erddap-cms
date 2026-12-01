@@ -44,7 +44,7 @@
     {% if (user.identities | selectattr('provider', 'equalto', 'orcid') | list) %}
     <div class="mb-3">
       <label for="email" class="form-label">Email</label>
-      <input type="email" class="form-control" id="email" name="email" required="required" value="{{user.email or ''}}">
+      <input type="email" class="form-control" id="email" name="email" value="{{user.email or ''}}" placeholder="Not provided by ORCID" {{ 'required' if self_edit }}>
     </div>
     {%else%}
     <div class="mb-3">
