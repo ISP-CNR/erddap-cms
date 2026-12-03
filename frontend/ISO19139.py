@@ -9,6 +9,16 @@ import doi_metadata
 
 filepath = '/var/www/html/frontend/static/xml/iso19139.xml'
 
+def iso_date(value):
+  """gco:Date takes a date only (YYYY-MM-DD): Dataset.created_at is
+  "YYYY-MM-DD HH:MM", which GeoNetwork imports without complaint but is not
+  valid ISO 19139 and reaches DataCite as the Created date."""
+  if isinstance(value, (datetime.date, datetime.datetime)):
+    return value.strftime("%Y-%m-%d")
+  match = re.match(r"\s*(\d{4}-\d{2}-\d{2})", value or "")
+  return match.group(1) if match else value
+
+
 class ISO19139:
   mydict = None
   id = None
@@ -48,11 +58,11 @@ class ISO19139:
     self.mydict["gmd:MD_Metadata"]["gmd:identificationInfo"]["gmd:MD_DataIdentification"]["gmd:citation"]["gmd:CI_Citation"]["gmd:title"]["gco:CharacterString"] = value
   
   def dataset_creation_date(self,value):
-    self.mydict["gmd:MD_Metadata"]["gmd:identificationInfo"]["gmd:MD_DataIdentification"]["gmd:citation"]["gmd:CI_Citation"]["gmd:date"][0]["gmd:CI_Date"]["gmd:date"]["gco:Date"] = value
+    self.mydict["gmd:MD_Metadata"]["gmd:identificationInfo"]["gmd:MD_DataIdentification"]["gmd:citation"]["gmd:CI_Citation"]["gmd:date"][0]["gmd:CI_Date"]["gmd:date"]["gco:Date"] = iso_date(value)
 
   # needed for DOI request
   def dataset_publication_date(self,value):
-    self.mydict["gmd:MD_Metadata"]["gmd:identificationInfo"]["gmd:MD_DataIdentification"]["gmd:citation"]["gmd:CI_Citation"]["gmd:date"][1]["gmd:CI_Date"]["gmd:date"]["gco:Date"] = value
+    self.mydict["gmd:MD_Metadata"]["gmd:identificationInfo"]["gmd:MD_DataIdentification"]["gmd:citation"]["gmd:CI_Citation"]["gmd:date"][1]["gmd:CI_Date"]["gmd:date"]["gco:Date"] = iso_date(value)
 
   def abstract(self, value):
     self.mydict["gmd:MD_Metadata"]["gmd:identificationInfo"]["gmd:MD_DataIdentification"]["gmd:abstract"]["gco:CharacterString"] = value

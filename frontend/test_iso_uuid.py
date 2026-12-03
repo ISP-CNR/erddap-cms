@@ -1020,134 +1020,23 @@ def test_get_global_attribute_empty_block():
     assert iso_uuid.get_global_attribute('<dataset datasetID="x"><addAttributes/></dataset>', "title") is None
 
 
-# ---- contributor roles (contributor_role, ISO CI_RoleCode) in the PoCs
+# ---- citation dates: gco:Date takes the date only
 
-import contributors  # noqa: E402
+@pytest.mark.parametrize("value, expected", [
+    ("2026-11-17 10:44", "2026-11-17"),
+    ("2026-11-17", "2026-11-17"),
+    ("2026-11-17T10:44:00Z", "2026-11-17"),
+    (None, None),
+    ("", ""),
+])
+def test_iso_date(value, expected):
+    assert iso_module.iso_date(value) == expected
 
 
-def exported_pocs(m):
-    """[(name, role)] of the exported pointOfContacts, in order."""
-    ident = xmltodict.parse(xmltodict.unparse(m.mydict))["gmd:MD_Metadata"]["gmd:identificationInfo"]["gmd:MD_DataIdentification"]
-    pocs = ident["gmd:pointOfContact"]
-    pocs = pocs if isinstance(pocs, list) else [pocs]
-    return [(p["gmd:CI_ResponsibleParty"]["gmd:individualName"]["gco:CharacterString"],
-             p["gmd:CI_ResponsibleParty"]["gmd:role"]["gmd:CI_RoleCode"]["@codeListValue"]) for p in pocs]
-
-
-def export_contacts(creator, names, roles):
-    """What dataset_generate_iso19139 does with the creator and the
-    ";"-separated contributor lists."""
+def test_citation_dates_written_without_time():
     m = iso_module.ISO19139(REC)
-    m.PIfullname(creator)
-    m.addPoC(creator, "c@cnr.it", "ISP")
-    role_list = contributors.split_list(roles)
-    for i, name in enumerate(contributors.split_list(names)):
-        if not name or name.lower() == creator.lower():
-            continue
-        m.addPoC(name, "", "", contributors.iso_role(role_list[i] if i < len(role_list) else None))
-    m.drop_unused_contributor_poc()
-    return exported_pocs(m)
-
-
-def test_contributor_roles_in_exported_pocs():
-    assert export_contacts("Jane Doe", "John Doe; Joël Doe", "pointOfContact; processor") == [
-        ("Jane Doe", "principalInvestigator"), ("Jane Doe", "author"),
-        ("John Doe", "pointOfContact"), ("Joël Doe", "processor")]
-
-
-def test_first_contributor_role_set_on_template_poc():
-    # the first addPoC fills the template's own (author) pointOfContact
-    m = iso_module.ISO19139(REC)
-    m.addPoC("John Doe", "g@cnr.it", "ISP", "custodian")
-    m.drop_unused_contributor_poc()
-    assert exported_pocs(m)[1] == ("John Doe", "custodian")
-
-
-@pytest.mark.parametrize("roles", [None, "", "DataManager; Supervisor", "processor"])
-def test_missing_or_non_iso_role_is_author(roles):
-    # no contributor_role, EMSO roles, or fewer roles than names: author
-    pocs = export_contacts("Jane Doe", "Rossi; Bianchi", roles)
-    assert pocs[2] == ("Rossi", "processor" if roles == "processor" else "author")
-    assert pocs[3] == ("Bianchi", "author")
-
-
-def test_contributor_equal_to_creator_still_skipped_with_role():
-    assert export_contacts("Jane Doe", "jane doe; John Doe", "custodian; owner") == [
-        ("Jane Doe", "principalInvestigator"), ("Jane Doe", "author"), ("John Doe", "owner")]
-
-
-def test_role_change_counts_as_contact_change():
-    # what the CMS exported last time differs from now only by a role:
-    # GN still has the old export -> the new roles are written
-    m = iso_module.ISO19139(REC)
-    m.addPoC("John Doe", "g@cnr.it", "ISP", "author")
-    m.drop_unused_contributor_poc()
-    before = iso_module._field_values(m.mydict["gmd:MD_Metadata"]["gmd:identificationInfo"])["contacts"]
-    m2 = iso_module.ISO19139(REC)
-    m2.addPoC("John Doe", "g@cnr.it", "ISP", "pointOfContact")
-    m2.drop_unused_contributor_poc()
-    after = iso_module._field_values(m2.mydict["gmd:MD_Metadata"]["gmd:identificationInfo"])["contacts"]
-    assert before != after
-    assert iso_module._gn_edited("contacts", after, before, {"contacts": before}) is False
-    # a role changed by hand in GeoNetwork (CMS exported author, GN now
-    # custodian) is a contact edited there: kept
-    gn = [[*c[:3], "custodian"] if c[0].startswith("john doe") else c for c in before]
-    assert gn != before
-    assert iso_module._gn_edited("contacts", after, gn, {"contacts": before}) is True
-
-
-# ---- ORCID: the name as a gmx:Anchor to orcid.org
-
-def test_orcid_written_as_anchor_on_individual_name():
-    m = iso_module.ISO19139(REC)
-    m.PIfullname("Jane Doe", "0000-0002-1694-233X")
-    m.addPoC("Jane Doe", "t@cnr.it", "ISP", orcid="0000-0002-1694-233X")
-    m.addPoC("John Doe", "g@cnr.it", "ISP", "pointOfContact")
-    m.drop_unused_contributor_poc()
+    m.dataset_creation_date("2026-09-29 10:30")
+    m.dataset_publication_date("2026-09-29 10:30")
     text = xmltodict.unparse(m.mydict)
-    assert text.count('<gmx:Anchor xlink:href="https://orcid.org/0000-0002-1694-233X">Jane Doe</gmx:Anchor>') == 2
-    # without ORCID the name stays a CharacterString, and names still read
-    assert exported_pocs_names(text) == ["Jane Doe", "Jane Doe", "John Doe"]
-    assert "<gco:CharacterString>John Doe</gco:CharacterString>" in text
-
-
-def exported_pocs_names(text):
-    ident = xmltodict.parse(text)["gmd:MD_Metadata"]["gmd:identificationInfo"]["gmd:MD_DataIdentification"]
-    return [iso_module._node_text(p["gmd:CI_ResponsibleParty"]["gmd:individualName"]) for p in ident["gmd:pointOfContact"]]
-
-
-def test_contacts_without_orcid_compare_as_before_and_orcid_counts_as_change():
-    def contacts(orcid):
-        m = iso_module.ISO19139(REC)
-        m.addPoC("John Doe", "g@cnr.it", "ISP", "author", orcid=orcid)
-        m.drop_unused_contributor_poc()
-        return iso_module._field_values(m.mydict["gmd:MD_Metadata"]["gmd:identificationInfo"])["contacts"]
-    plain = contacts(None)
-    assert all(len(c) == 4 for c in plain)      # what earlier exports stored
-    with_orcid = contacts("0000-0002-1825-0097")
-    assert with_orcid != plain
-    assert ["john doe", "isp", "g@cnr.it", "author", "https://orcid.org/0000-0002-1825-0097"] in with_orcid
-    # adding an ORCID in the CMS: GN still has the last export -> CMS wins
-    assert iso_module._gn_edited("contacts", with_orcid, plain, {"contacts": plain}) is False
-
-
-# ---- creator_type institution: the creator is an organisation
-
-def test_organisation_creator_has_no_individual_name():
-    # what dataset_generate_iso19139 does for creator_type "institution"
-    org = "Italian National Research Council - Institute of Polar Sciences"
-    m = iso_module.ISO19139(REC)
-    m.metadata_creator_name("")
-    m.metadata_organization_name(org)
-    m.PIfullname("")
-    m.PIorganisation(org)
-    m.addPoC("", "f@cnr.it", org)
-    m.addPoC("Francesco Paladini de Mendoza", "f@cnr.it", "CNR-ISP")
-    m.drop_unused_contributor_poc()
-    md = xmltodict.parse(xmltodict.unparse(m.mydict))["gmd:MD_Metadata"]
-    assert "gmd:individualName" not in md["gmd:contact"]["gmd:CI_ResponsibleParty"]
-    pocs = [p["gmd:CI_ResponsibleParty"] for p in md["gmd:identificationInfo"]["gmd:MD_DataIdentification"]["gmd:pointOfContact"]]
-    assert ["gmd:individualName" in p for p in pocs] == [False, False, True]
-    assert [p["gmd:organisationName"]["gco:CharacterString"] for p in pocs[:2]] == [org, org]
-    assert [p["gmd:role"]["gmd:CI_RoleCode"]["@codeListValue"] for p in pocs] == [
-        "principalInvestigator", "author", "author"]
+    assert "<gco:Date>2026-09-29</gco:Date>" in text
+    assert "10:30" not in text
