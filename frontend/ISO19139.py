@@ -396,8 +396,10 @@ class ISO19139:
 
 def individual_name(name, orcid=None):
   """gmd:individualName content: the name, as a gmx:Anchor linking to the
-  person's ORCID when there is one (read by GeoNetwork's DataCite crosswalk
-  as the name; the link is the ORCID nameIdentifier)."""
+  person's ORCID when there is one. Stock GeoNetwork 4.4 drops an Anchor
+  name from the index (the record page shows no name) and its DataCite
+  crosswalk ignores the link: both need our patched index.xsl and
+  datacite/view.xsl (both on NADC since 2026-12-03)."""
   if orcid:
     return {"gmx:Anchor": {"@xlink:href": f"https://orcid.org/{orcid}", "#text": name}}
   return {"gco:CharacterString": name}
