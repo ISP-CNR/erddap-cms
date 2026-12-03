@@ -222,6 +222,10 @@ def edit(dataset):
       except Exception:
         return None
     contributor_role = global_attribute('contributor_role')
+    contributor_count = len(contributors.split_list(global_attribute('contributor_name')))
+    role_vocabulary = contributors.role_vocabulary(
+      global_attribute('title'), global_attribute('network'), global_attribute('Conventions'),
+      contributor_role, contributor_count)
     contributor_rows = contributors.contributor_rows(
       global_attribute('contributor_name'), global_attribute('contributor_email'),
       global_attribute('contributor_institution'), contributor_role,
@@ -230,6 +234,12 @@ def edit(dataset):
       "rows": contributor_rows,
       # written back as it was unless a role is changed (EMSO values)
       "original_role": contributor_role,
+      # EMSO datasets use the DataCite contributor types, space-separated
+      # (EMSO Metadata Specifications); every other dataset the ISO codes
+      "role_vocabulary": role_vocabulary,
+      "role_separator": " " if role_vocabulary == "datacite" else contributors.role_separator(
+        contributor_role, contributor_count),
+      "datacite_roles": contributors.DATACITE_ROLES,
       # creator_orcid is edited in the table's creator row
       "creator_orcid": global_attribute('creator_orcid') or "",
       "roles": contributors.ISO_ROLES,

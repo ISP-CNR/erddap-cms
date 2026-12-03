@@ -145,3 +145,51 @@ def test_rows_and_people_carry_orcid():
 ])
 def test_creator_is_organisation(value, expected):
     assert contributors.creator_is_organisation(value) is expected
+
+
+# ---- EMSO/OceanSITES: contributor_role separated by spaces
+
+EMSO_NAMES = "Francesco Paladini de Mendoza;Stefano Miserocchi;Leonardo Langone;Patrizia Giordano;Alessio Nogarotto"
+EMSO_ROLES = "DataManager Supervisor Supervisor Researcher Researcher"
+
+
+def test_split_roles_space_separated_one_per_contributor():
+    assert contributors.split_roles(EMSO_ROLES, 5) == [
+        "DataManager", "Supervisor", "Supervisor", "Researcher", "Researcher"]
+    assert contributors.role_separator(EMSO_ROLES, 5) == " "
+
+
+def test_split_roles_semicolons_and_mismatches_unchanged():
+    assert contributors.split_roles("author;custodian", 2) == ["author", "custodian"]
+    assert contributors.role_separator("author;custodian", 2) == ";"
+    # words not matching the contributors: one entry, as before
+    assert contributors.split_roles("DataManager Supervisor", 3) == ["DataManager Supervisor"]
+    assert contributors.split_roles("author", 1) == ["author"]
+    assert contributors.split_roles(None, 2) == []
+
+
+def test_contributor_rows_emso_roles_per_person():
+    rows = contributors.contributor_rows(
+        EMSO_NAMES, "a@x.it;b@x.it;c@x.it;d@x.it;e@x.it", "ISP;ISP;ISP;ISP;ISP", EMSO_ROLES)
+    assert [r["raw_role"] for r in rows] == [
+        "DataManager", "Supervisor", "Supervisor", "Researcher", "Researcher"]
+    assert {r["role"] for r in rows} == {"author"}
+
+
+# ---- role vocabulary: DataCite for EMSO datasets, ISO otherwise
+
+def test_role_vocabulary_emso_signals():
+    v = contributors.role_vocabulary
+    assert v("EMSO BB 567 SBE56", None, None, None, 0) == "datacite"
+    assert v("Temperature records", "EMSO-ERIC", None, None, 0) == "datacite"
+    assert v("Temperature records", None, "OceanSITES EMSO CF-1.8", None, 0) == "datacite"
+    assert v("Snow height at Gruvebadet", None, "CF-1.6, ACDD-1.3", None, 0) == "iso"
+
+
+def test_role_vocabulary_from_existing_roles():
+    v = contributors.role_vocabulary
+    assert v("x", None, None, EMSO_ROLES, 5) == "datacite"
+    assert v("x", None, None, "author;custodian", 2) == "iso"
+    # mixed or unknown values: ISO, as before
+    assert v("x", None, None, "author;Researcher", 2) == "iso"
+    assert v("x", None, None, "", 0) == "iso"

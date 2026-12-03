@@ -793,8 +793,9 @@ setTooltipMessage('cdm_timeseries_variables',
 // CI_RoleCode). Saved as the parallel ";"-separated global attributes
 // contributor_name, contributor_email, contributor_institution and
 // contributor_role. A role that is not an ISO code (ISP's EMSO datasets have
-// "DataManager; Supervisor; Researcher") shows as author and is written back
-// as it was unless the role of that row is changed.
+// DataCite types, space-separated: "DataManager Supervisor Researcher") shows
+// as author and is written back as it was, in the same format, unless the
+// role of that row is changed.
 const contributorsTable = (() => {
   const dataEl = document.getElementById('contributors_data');
   const tbody = document.getElementById('contributors_rows');
@@ -806,6 +807,13 @@ const contributorsTable = (() => {
   const DATACITE_TYPES = config.datacite_types;    // other roles -> contributorType
   const roleByLower = Object.fromEntries(Object.keys(ROLES).map(code => [code.toLowerCase(), code]));
   const isoRole = value => roleByLower[(value || '').trim().toLowerCase()] || 'author';
+  // the role menu: ISO codes, or the DataCite contributor types for EMSO
+  // datasets (EMSO Metadata Specifications)
+  const DATACITE = config.role_vocabulary === 'datacite';
+  const MENU_ROLES = DATACITE ? config.datacite_roles : ROLES;
+  const MENU_DEFAULT = DATACITE ? 'Researcher' : 'author';
+  const menuByLower = Object.fromEntries(Object.keys(MENU_ROLES).map(code => [code.toLowerCase(), code]));
+  const menuRole = value => menuByLower[(value || '').trim().toLowerCase()] || MENU_DEFAULT;
   const fold = text => (text || '').normalize('NFKD').replace(/[̀-ͯ]/g, '')
     .toLowerCase().replace(/\s+/g, ' ').trim();
   const EMAIL_RE = /^[^\s@;,]+@[^\s@;,]+\.[^\s@;,]+$/;
@@ -911,7 +919,7 @@ const contributorsTable = (() => {
     email.value = person.email || '';
     emailCell.appendChild(email);
 
-    const institutionCell = el('td');
+    const institutionCell = el('td', 'contributor-institution-cell');
     const institution = el('select', 'form-control p-0 m-0 contributor-institution',
       { name: 'contributor_row_institution', placeholder: 'Select an institute...', autocomplete: 'off', required: '' });
     if (person.institution) {
@@ -930,27 +938,25 @@ const contributorsTable = (() => {
 
     const roleCell = el('td');
     const role = el('select', 'form-select form-select-sm contributor-role', { name: 'contributor_row_role' });
-    Object.entries(ROLES).forEach(([code, explanation]) => {
+    Object.entries(MENU_ROLES).forEach(([code, explanation]) => {
       const option = el('option', '', { value: code });
-      option.textContent = `${code} — ${explanation}`;
+      // "Supervisor — supervisor" says nothing more: the code only
+      option.textContent = explanation && explanation.toLowerCase() !== code.toLowerCase()
+        ? `${code} — ${explanation}` : code;
       role.appendChild(option);
     });
-    role.value = isoRole(person.raw_role);
+    role.value = menuRole(person.raw_role);
     roleCell.appendChild(role);
-    if (person.raw_role && !roleByLower[person.raw_role.toLowerCase()]) {
-      const note = el('div', 'form-text mt-0 contributor-raw-role');
-      note.textContent = `saved as "${person.raw_role}" (not an ISO role, counts as author)`;
-      roleCell.appendChild(note);
-    }
 
     const deleteCell = el('td');
     const remove = el('button', 'btn btn-sm btn-link text-danger p-0', { type: 'button', title: 'Remove this contributor' });
     remove.innerHTML = '<i class="fa-solid fa-trash"></i>';
     deleteCell.appendChild(remove);
 
+    // messages of the row, aligned with the fields (under Name … Role)
     const messages = el('tr', 'contributor-messages d-none');
-    const messagesCell = el('td', 'pt-0 border-top-0', { colspan: '7' });
-    messages.appendChild(messagesCell);
+    const messagesCell = el('td', 'pt-0 border-top-0', { colspan: '6' });
+    messages.append(el('td', 'pt-0 border-top-0'), messagesCell);
 
     tr.append(handleCell, nameCell, emailCell, institutionCell, orcidCell, roleCell, deleteCell);
     tr._messages = messages;
@@ -959,6 +965,11 @@ const contributorsTable = (() => {
     // dropdown in <body>: the table's scroll wrapper would cut it off
     const ts = initInstituteSelect(institution, { dropdownParent: 'body' });
     tr._fields = { name, email, institution, ts, orcid, role };
+    tr._messagesCell = messagesCell;
+    // the institution is cut to one line: full name in the tooltip
+    const institutionTitle = () => { ts.wrapper.title = institution.value || ''; };
+    institutionTitle();
+    ts.on?.('change', institutionTitle);
 
     remove.addEventListener('click', () => {
       tr.remove(); messages.remove();
@@ -967,7 +978,6 @@ const contributorsTable = (() => {
     });
     role.addEventListener('change', () => {
       changed = true;
-      tr.querySelector('.contributor-raw-role')?.remove();
       refresh();
     });
     [name, email, orcid].forEach(input => input.addEventListener('input', refresh));
@@ -1116,7 +1126,7 @@ const contributorsTable = (() => {
   function roleValue(tr) {
     const raw = tr.dataset.rawRole;
     const selected = tr._fields.role.value;
-    return raw && isoRole(raw) === selected ? raw : selected;
+    return raw && menuRole(raw) === selected ? raw : selected;
   }
 
   // ---- inline checks ------------------------------------------------------
@@ -1126,6 +1136,7 @@ const contributorsTable = (() => {
     rows().forEach((tr, index) => {
       const { name, email, institution, ts, orcid } = tr._fields;
       const errors = [], warnings = [];
+      let nameNote = '';
       const n = name.value.trim(), e = email.value.trim();
       let nameError = '', emailError = '';
       if (!n) nameError = 'Name is required.';
@@ -1136,7 +1147,7 @@ const contributorsTable = (() => {
         if (other !== undefined) nameError = `Same person as row ${other + 1}.`;
         else seen.set('n:' + key, index);
         if (n === n.toLowerCase()) warnings.push('Check the capitals of the name (e.g. "Mario Rossi").');
-        if (owner.name && key === fold(owner.name)) warnings.push('This is the creator: the row is not exported as a contributor.');
+        if (owner.name && key === fold(owner.name)) nameNote = 'Same person as the creator (first author, top row): kept in ERDDAP, listed only once in GeoNetwork and in the DOI.';
       }
       if (!e) emailError = 'Email is required.';
       else if (!EMAIL_RE.test(e)) emailError = 'Not a valid email address.';
@@ -1174,13 +1185,24 @@ const contributorsTable = (() => {
       ts.wrapper.classList.toggle('is-invalid', !!(touched && institutionError));
       orcid.classList.toggle('is-invalid', !!orcidError);
 
-      const cell = tr._messages.firstChild;
+      const cell = tr._messagesCell;
       cell.innerHTML = '';
       if (touched) {
         errors.forEach(text => { const d = el('div', 'small text-danger'); d.textContent = '✖ ' + text; cell.appendChild(d); });
       }
       warnings.forEach(text => { const d = el('div', 'small text-warning-emphasis'); d.textContent = '⚠ ' + text; cell.appendChild(d); });
+      if (nameNote) { const d = el('div', 'contributor-name-note text-warning-emphasis'); d.textContent = '⚠ ' + nameNote; cell.appendChild(d); }
+      // a role that is not an ISO code (EMSO: DataCite types), kept as written
+      // while the role of the row is not changed
+      const raw = tr.dataset.rawRole;
+      if (raw && !menuByLower[raw.toLowerCase()] && roleValue(tr) === raw) {
+        const d = el('div', 'contributor-name-note text-muted');
+        d.textContent = `Role saved as "${raw}" (not an ISO role, counts as author in GeoNetwork and in the DOI).`;
+        cell.appendChild(d);
+      }
       tr._messages.classList.toggle('d-none', !cell.childNodes.length);
+      // no line between the row and its messages
+      tr.classList.toggle('has-messages', !!cell.childNodes.length);
     });
     const none = document.getElementById('contributors_none');
     none.classList.toggle('d-none', rows().length > 0);
@@ -1291,7 +1313,9 @@ const contributorsTable = (() => {
     if (!changed) role = config.original_role || '';
     // a dataset without contributor_role gets one only when a role other
     // than author is chosen
-    else if (config.original_role != null || roles.some(r => isoRole(r) !== 'author')) role = join(roles);
+    // EMSO: every contributor needs a role (EMSO Metadata Specifications)
+    else if (DATACITE || config.original_role != null || roles.some(r => isoRole(r) !== 'author'))
+      role = roles.map(r => r.trim()).join(config.role_separator || ';');   // EMSO: spaces
     document.getElementById('global_contributor_role').value = role;
 
     // ORCID iDs, as bare iDs; contributor_orcid only when someone has one

@@ -119,7 +119,8 @@ def save(dataset):
         # contributor_role (ISO codes) is parallel to the names too, but an
         # old value kept as it was (EMSO roles, any length) is not checked
         roles = _global_attribute('contributor_role')
-        if roles and _entry_count(roles) != contributor_counts['contributor_name']:
+        role_count = len([r for r in contributors.split_roles(roles, contributor_counts['contributor_name']) if r])
+        if roles and role_count != contributor_counts['contributor_name']:
             try:
                 with open(filepath, encoding='utf-8') as previous:
                     previous_roles = iso_uuid.get_global_attribute(previous.read(), 'contributor_role')
@@ -128,7 +129,7 @@ def save(dataset):
             if roles != previous_roles:
                 return {
                     "error": "contributor_role must have one entry per contributor_name "
-                             f"(got {_entry_count(roles)} roles for {contributor_counts['contributor_name']} names)"
+                             f"(got {role_count} roles for {contributor_counts['contributor_name']} names)"
                 }, 400
 
         # ORCID iDs (optional): one entry per contributor, each empty or a
@@ -855,7 +856,7 @@ def dataset_generate_iso19139():
   institutions = contributor_list('contributor_institution')
   # ISO CI_RoleCode per contributor; missing or not ISO (EMSO's
   # "DataManager") -> author, as before roles existed
-  roles = contributor_list('contributor_role')
+  roles = contributors.split_roles(attribute('contributor_role'), len(names))
   orcids = contributor_list('contributor_orcid')
   
 

@@ -5,8 +5,9 @@ contributor_email, contributor_institution and contributor_role are
 
 contributor_role holds ISO 19115 CI_RoleCode values (the same codes
 GeoNetwork uses). A missing role, or a value that is not an ISO code (ISP's
-EMSO datasets have "DataManager; Supervisor; Researcher"), counts as
-"author", as before roles existed.
+EMSO datasets have DataCite types such as "DataManager"), counts as
+"author", as before roles existed. EMSO/OceanSITES datasets separate their
+roles with spaces ("DataManager Supervisor Researcher"): see split_roles.
 
 Also the name suggestions of the edit page: people already written in the
 other datasets of this CMS, with their email and institution.
@@ -43,6 +44,45 @@ DATACITE_CONTRIBUTOR_TYPES = {
 }
 
 _ROLE_BY_LOWER = {code.lower(): code for code in ISO_ROLES}
+
+# EMSO datasets: contributor_role from the DataCite contributorType
+# vocabulary, space-separated (EMSO Metadata Specifications), with a short
+# explanation for the role menu
+DATACITE_ROLES = {
+    "Researcher": "researcher",
+    "Supervisor": "supervisor",
+    "ProjectLeader": "project leader",
+    "ProjectMember": "project member",
+    "ProjectManager": "project manager",
+    "WorkPackageLeader": "work package leader",
+    "DataManager": "manages the data",
+    "DataCurator": "curates the data",
+    "DataCollector": "collected the data",
+    "ContactPerson": "contact for questions",
+    "Producer": "produced the data",
+    "Editor": "edited the data",
+    "Distributor": "distributes the data",
+    "HostingInstitution": "hosts the data",
+    "RightsHolder": "owns the rights",
+    "Sponsor": "funded the work",
+    "RelatedPerson": "related person",
+    "ResearchGroup": "research group",
+    "Other": "other",
+}
+DEFAULT_DATACITE_ROLE = "Researcher"
+_DATACITE_BY_LOWER = {code.lower(): code for code in DATACITE_ROLES}
+
+
+def role_vocabulary(title, network, conventions, roles, count):
+    """"datacite" for EMSO datasets ("EMSO" in network, Conventions or the
+    title) and for datasets whose roles are all DataCite types; "iso"
+    otherwise."""
+    if any(isinstance(v, str) and "emso" in v.lower() for v in (network, conventions, title)):
+        return "datacite"
+    entries = [r for r in split_roles(roles, count) if r]
+    if entries and all(r.lower() in _DATACITE_BY_LOWER and r.lower() not in _ROLE_BY_LOWER for r in entries):
+        return "datacite"
+    return "iso"
 
 # ORCID iD, bare or as a link: 0000-0002-1825-0097, https://orcid.org/0000-0002-1825-0097
 _ORCID_RE = re.compile(r"^(?:https?://(?:www\.)?orcid\.org/)?(\d{4})-?(\d{4})-?(\d{4})-?(\d{3}[\dX])/?$", re.I)
@@ -96,13 +136,38 @@ def split_list(value):
     return [item.strip() for item in value.split(";")]
 
 
+def _space_separated_roles(value, count):
+    """True for EMSO/OceanSITES contributor_role: no ";" and exactly one
+    space-separated word per contributor (DataCite types have no spaces)."""
+    return (isinstance(value, str) and ";" not in value and count > 1
+            and len(value.split()) == count)
+
+
+def split_roles(value, count):
+    """contributor_role as a list parallel to the count contributors:
+    ";"-separated like the other lists, or one word per contributor when
+    the dataset separates roles with spaces (EMSO: "DataManager Supervisor
+    Researcher"); a single space-separated value that does not match the
+    contributors stays one entry."""
+    if _space_separated_roles(value, count):
+        return value.split()
+    return split_list(value)
+
+
+def role_separator(value, count):
+    """The separator to write contributor_role back with: " " for the
+    EMSO/OceanSITES space-separated lists, ";" otherwise."""
+    return " " if _space_separated_roles(value, count) else ";"
+
+
 def contributor_rows(names, emails, institutions, roles, orcids=None):
     """One dict per person from the parallel attributes (strings or None):
     name, email, institution, orcid (as written), role (ISO code for the
     menu) and raw_role (the entry as written, kept on save unless the role
     is changed). Entries empty in name, email and institution are dropped."""
-    names, emails, institutions, roles, orcids = (
-        split_list(v) for v in (names, emails, institutions, roles, orcids))
+    names, emails, institutions, orcids = (
+        split_list(v) for v in (names, emails, institutions, orcids))
+    roles = split_roles(roles, len(names))
     rows = []
     for i in range(max(len(names), len(emails), len(institutions), 0)):
         def at(items):
