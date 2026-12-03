@@ -66,6 +66,7 @@
         <select class="select-gcmd form-control p-0 m-0" multiple
                 placeholder="Type to search (e.g. snow, isotopes) or scroll by category..." autocomplete="off"
                 id="{{field_id}}" name="{{field_label}}" data-join=", "
+                data-original="{{ field_value }}"
                 aria-describedby="{{field_label}}_info"
                 {% if disabled %} disabled{% endif %}>
             {% for value in kw_gcmd %}

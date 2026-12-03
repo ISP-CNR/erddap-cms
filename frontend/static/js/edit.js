@@ -400,6 +400,15 @@ function generateXMLfromForm() {
       : null;
     if (el.id === 'global_keywords') {
       values = values.concat(otherKeywordValues);
+      // EMSO: keywords are paired by position with keywords_uri (and
+      // keywords_type): keep the saved order, new keywords at the end
+      const uris = document.getElementById('global_keywords_uri');
+      if (uris && uris.value.trim() && el.dataset.original) {
+        const original = el.dataset.original.split(',').map(k => k.trim()).filter(Boolean);
+        const chosen = new Set(values);
+        values = original.filter(k => chosen.has(k))
+          .concat(values.filter(k => !original.includes(k)));
+      }
     }
     const value = values
       ? values.join(el.dataset.join || ";")
