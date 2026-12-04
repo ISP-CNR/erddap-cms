@@ -13,6 +13,7 @@ import urllib.parse
 import gcmd
 import units_check
 import contributors
+import ror
 import base64
 import tempfile
 import netCDF4 as nc
@@ -894,6 +895,14 @@ def dataset_generate_iso19139():
     )
 
   iso_metadata.drop_unused_contributor_poc()
+
+  # institutions known to ROR become links to ror.org (gmx:Anchor), as the
+  # ORCID of a person; EMSO datasets give their institution's ROR themselves
+  institution_ror = attribute('institution_ror_uri')
+  iso_metadata.link_organisations(
+      ror.lookup,
+      known={attribute('institution'): institution_ror.strip()}
+      if isinstance(institution_ror, str) and institution_ror.strip().startswith("https://ror.org/") else None)
 
   iso_metadata.add_link(iso_metadata.link, Protocol.webaddress.value, "Landing page", "Metadata landing page")
   # DOIs written in ERDDAP, described from doi.org (title; the data's own DOI

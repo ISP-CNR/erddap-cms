@@ -397,6 +397,37 @@ class ISO19139:
       "gmd:dataQualityInfo": _merge_data_quality,
     })
 
+  def link_organisations(self, resolve, known=None):
+    """Write every organisationName that resolve(name) identifies (ror.lookup:
+    an https://ror.org/... link, or None) as a gmx:Anchor to it, like an
+    ORCID on a person's name: GeoNetwork shows the name, MET Norway's
+    iso-to-mmd (SIOS) reads the link. known: {name: url} given by the
+    dataset itself (EMSO institution_ror_uri), used before resolve."""
+    known = {k.strip(): v for k, v in (known or {}).items() if isinstance(k, str) and v}
+    links = {}
+
+    def link(name):
+      if name not in links:
+        links[name] = known.get(name) or resolve(name)
+      return links[name]
+
+    def walk(node):
+      if isinstance(node, list):
+        for item in node:
+          walk(item)
+      elif isinstance(node, dict):
+        org = node.get("gmd:organisationName")
+        if isinstance(org, dict) and isinstance(org.get("gco:CharacterString"), str):
+          name = org["gco:CharacterString"].strip()
+          url = link(name) if name else None
+          if url:
+            node["gmd:organisationName"] = {"gmx:Anchor": {"@xlink:href": url, "#text": name}}
+        for key, value in node.items():
+          if key != "gmd:organisationName":
+            walk(value)
+
+    walk(self.mydict)
+
   def generateXML(self, filename):
     text = xmltodict.unparse(self.mydict, pretty=True, full_document=False)
     Path('/var/www/html/frontend/metadata').mkdir(parents=False, exist_ok=True)
