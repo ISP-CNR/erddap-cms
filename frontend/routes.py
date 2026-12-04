@@ -243,8 +243,6 @@ def edit(dataset):
       # creator_orcid is edited in the table's creator row
       "creator_orcid": global_attribute('creator_orcid') or "",
       "roles": contributors.ISO_ROLES,
-      "doi_author_roles": contributors.DOI_AUTHOR_ROLES,
-      "datacite_types": contributors.DATACITE_CONTRIBUTOR_TYPES,
     }
 
     return render_template('edit.html', data=data, standard_names=CF_STANDARD_NAME_OPTIONS, cf_standard_name_vocabulary=standardnames.CF_STANDARD_NAME_VOCABULARY, gcmd_suggestions=gcmd_suggestions, split_gcmd_keywords=gcmd.split_gcmd, contributors_data=contributors_data, back_path=back_path, dashboard_url=DASHBOARD_URL)

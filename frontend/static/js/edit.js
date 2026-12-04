@@ -803,8 +803,6 @@ const contributorsTable = (() => {
 
   const config = JSON.parse(dataEl.textContent);
   const ROLES = config.roles;                      // {code: explanation}
-  const AUTHOR_ROLES = config.doi_author_roles;    // DataCite creators
-  const DATACITE_TYPES = config.datacite_types;    // other roles -> contributorType
   const roleByLower = Object.fromEntries(Object.keys(ROLES).map(code => [code.toLowerCase(), code]));
   const isoRole = value => roleByLower[(value || '').trim().toLowerCase()] || 'author';
   // the role menu: ISO codes, or the DataCite contributor types for EMSO
@@ -1235,55 +1233,6 @@ const contributorsTable = (() => {
 
   // ---- DOI preview: citation, DataCite creators and contributors --------
   // (as GeoNetwork's crosswalk lists them when a DOI is requested there)
-  function preview() {
-    const owner = creator();
-    const authors = [], others = [];
-    if (owner.name) {
-      authors.push(owner.isOrg
-        ? { name: owner.name, note: 'organisation' }
-        : { name: owner.name, orcid: normalizeOrcid(creatorOrcid.value), affiliation: owner.institution });
-    }
-    rows().forEach(tr => {
-      const n = tr._fields.name.value.trim();
-      if (!n || (owner.name && fold(n) === fold(owner.name))) return;
-      const role = isoRole(roleValue(tr));
-      const person = { name: n, orcid: normalizeOrcid(tr._fields.orcid.value),
-                       affiliation: tr._fields.institution.value.trim() };
-      if (AUTHOR_ROLES.includes(role)) authors.push(person);
-      else others.push(Object.assign(person, { type: DATACITE_TYPES[role] || 'Other' }));
-    });
-
-    const render = (list, people) => {
-      list.replaceChildren();
-      people.forEach(p => {
-        const li = el('li');
-        li.append(p.name);
-        if (p.orcid) li.append(orcidIcon(p.orcid, 14));
-        const details = [p.type, p.note, p.affiliation].filter(Boolean);
-        if (details.length) {
-          const span = el('span', 'text-muted');
-          span.textContent = ' \u2014 ' + details.join(', ');
-          li.append(span);
-        }
-        list.appendChild(li);
-      });
-    };
-    render(document.getElementById('contributors_doi_authors'), authors);
-    render(document.getElementById('contributors_doi_contributors'), others);
-    document.getElementById('contributors_doi_contributors_line').classList.toggle('d-none', !others.length);
-    const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-    document.getElementById('contributors_doi_summary').textContent =
-      `${plural(authors.length, 'author')}, ${plural(others.length, 'other contributor')} (click to see)`;
-
-    // DataCite citation: Creators (Year): Title. Publisher. DOI
-    const citation = document.getElementById('contributors_doi_citation');
-    const title = (document.getElementById('global_title')?.value || '').trim() || '(title)';
-    const publisher = citation.dataset.publisher || '(publisher)';
-    // the year is the dataset's publication date in the exported record
-    const year = citation.dataset.year || '(year)';
-    citation.textContent = `${authors.map(p => p.name).join('; ') || '(authors)'} (${year}): ${title}. ${publisher}. https://doi.org/\u2026`;
-  }
-
   function showCreator() {
     const owner = creator();
     document.getElementById('contributors_creator_name').textContent = owner.name || '(creator_name is empty)';
@@ -1298,7 +1247,6 @@ const contributorsTable = (() => {
   function refresh() {
     showCreator();
     validate();
-    preview();
   }
 
   // what is saved, in the hidden global_contributor_* inputs

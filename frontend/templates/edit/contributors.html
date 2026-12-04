@@ -66,40 +66,6 @@
   <div class="small text-muted mt-1">* Institution: type to search <a href="https://ror.org" target="_blank" rel="noopener">ROR</a>
     (Research Organization Registry) by name, English name or acronym (e.g. "polar sciences", "ISMAR").</div>
 
-  {# yellow, like the other notes of the edit page; closed by default, the
-     header says how many authors and contributors (edit.js) #}
-  <div class="card border-warning mt-3" id="contributors_doi_preview" style="background-color: #fff3cd">
-    <button type="button" class="card-header btn text-start small d-flex align-items-center gap-2 border-0 collapsed"
-            style="background-color: #fff3cd"
-            data-bs-toggle="collapse" data-bs-target="#contributors_doi_body"
-            aria-expanded="false" aria-controls="contributors_doi_body">
-      <span class="fw-bold">DOI preview</span>
-      <span id="contributors_doi_summary" class="text-muted"></span>
-      <i class="bi bi-chevron-down ms-auto"></i>
-    </button>
-    <div id="contributors_doi_body" class="collapse">
-    <div class="card-body pt-0 pb-2 small">
-      <div class="text-muted mb-2">The DOI is optional: it is requested in GeoNetwork after publishing. If it is, DataCite shows:</div>
-      <div class="mb-2"><span class="text-muted">Citation:</span>
-        <span id="contributors_doi_citation" data-publisher="{{ PUBLISHER_NAME }}" data-year="{{ (data.dataset.created_at or '')[:4] }}"></span></div>
-      <div class="text-muted">Authors, in this order</div>
-      <ol id="contributors_doi_authors" class="mb-2 ps-4"></ol>
-      <div id="contributors_doi_contributors_line">
-        <div class="text-muted">Other contributors</div>
-        <ul id="contributors_doi_contributors" class="mb-2 ps-4"></ul>
-      </div>
-      <div class="fw-bold mt-2">How the roles are used</div>
-      <ul class="mb-0 ps-4">
-        <li>The creator is always the first author.</li>
-        <li><b>Authors:</b> author, principalInvestigator, pointOfContact, custodian
-          (and contributors without a role).</li>
-        <li><b>Other contributors:</b> every other role, with the type GeoNetwork already uses for it:
-          originator &rarr; Producer, processor &rarr; Editor, resourceProvider &rarr; Distributor, owner &rarr; RightsHolder.</li>
-        <li>The order of the rows is the order of the authors: drag them to change it.</li>
-      </ul>
-    </div>
-    </div>
-  </div>
 
   </div>
   </div>
