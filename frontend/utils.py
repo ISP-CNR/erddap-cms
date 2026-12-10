@@ -1527,3 +1527,23 @@ def send_mail(mailer, subject, message, sender, recipients):
   msg = Message(subject=subject,sender=sender,recipients=recipients)
   msg.body = message
   mailer.send(msg)
+
+# One label for a dataset's state in the list, from the three flags the CMS
+# keeps. published can also be the string "Unknown" when ERDDAP can't be
+# reached, hence the "is True" / "is False" checks.
+# A non-admin can't publish a disabled dataset (only an admin can enable it),
+# so for them a valid disabled dataset reads "Request publish", the step left
+# to do (the list links that badge to the edit page, where the button is),
+# rather than "Ready to publish".
+def dataset_status(dataset, is_admin=True):
+  if dataset.published is True:
+    return 'Live', 'status-live'
+  if getattr(dataset, 'publish_requested', False):
+    return 'Waiting for admin', 'status-waiting'
+  if dataset.validated:
+    if not is_admin and not dataset.active:
+      return 'Request publish', 'status-request'
+    return 'Ready to publish', 'status-ready'
+  if dataset.published is False:
+    return 'Not validated', 'status-draft'
+  return 'Unknown', 'status-draft'

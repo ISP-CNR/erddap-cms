@@ -223,8 +223,8 @@
         </div>
         <div class="welcome-stats">
           <span class="welcome-total">{{ data.datasets|length }} {{ 'dataset' if data.datasets|length == 1 else 'datasets' }}{% if not current_user.is_admin() %} you can manage{% endif %}</span>
-          {% for label, cls in [('Live','status-live'), ('Waiting for admin','status-waiting'), ('Ready to publish','status-ready'), ('Not validated','status-draft')] %}
-            {% if counts.get(label) %}<span class="status-badge {{ cls }}">{{ counts[label] }} {{ label|lower }}</span>{% endif %}
+          {% for label, cls, text in [('Live','status-live','live'), ('Waiting for admin','status-waiting','waiting for admin'), ('Request publish','status-request','to request publish'), ('Ready to publish','status-ready','ready to publish'), ('Not validated','status-draft','not validated')] %}
+            {% if counts.get(label) %}<span class="status-badge {{ cls }}">{{ counts[label] }} {{ text }}</span>{% endif %}
           {% endfor %}
           {% if current_user.is_admin() and counts.get('Waiting for admin') %}
             <div class="welcome-alert"><span><i class="bi bi-bell-fill me-1"></i>{{ counts['Waiting for admin'] }} {{ 'dataset is' if counts['Waiting for admin'] == 1 else 'datasets are' }} waiting for your approval</span></div>
@@ -282,8 +282,14 @@
           </td>
 
           <td class="status-cell text-center" data-order="{{ status_label }}">
+            {% if status_label == 'Request publish' %}
+            {# only an admin can enable it: the badge takes the user to the edit page, where the Request publish button is #}
+            <a class="status-badge {{ status_class }}" href="{{ href_config }}" data-bs-toggle="tooltip"
+              data-bs-title="Valid, but disabled: only an admin can enable it. Click to open the dataset and use Request publish to notify one.">{{ status_label }}</a>
+            {% else %}
             <span class="status-badge {{ status_class }}" data-bs-toggle="tooltip"
               data-bs-title="Enabled: {{ 'yes' if dataset.active else 'no' }} · Valid: {{ 'yes' if dataset.validated else 'no' }} · Published: {{ 'yes' if dataset.published == true else ('unknown' if dataset.published != false else 'no') }}">{{ status_label }}</span>
+            {% endif %}
           </td>
 
           <td class="text-center text-nowrap date-cell" data-order="{{ dataset.last_modify }}">

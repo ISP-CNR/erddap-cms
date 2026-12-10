@@ -204,6 +204,8 @@ label[for=dt-length-0]
 .status-live    { background: #d1f0dc; color: #146c2e; border-color: #8fd3a8; }
 .status-waiting { background: #ffc107; color: #000;    border-color: #d9a300; }   /* Bootstrap yellow, like "Add new dataset" */
 .status-ready   { background: #d6ecf7; color: #0f5578; border-color: #9cc9e3; }
+.status-request { background: #fff3cd; color: #664d03; border-color: #ffda6a; text-decoration: none; }   /* paler yellow than "Waiting for admin": the user still has a step to do */
+a.status-request:hover { background: #ffe69c; color: #523e02; text-decoration: underline; }
 .status-draft   { background: #e9ecef; color: #495057; border-color: #adb5bd; }
 
 /* Welcome box above the dataset list */
