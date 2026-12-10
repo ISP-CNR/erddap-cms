@@ -1,4 +1,4 @@
-FROM erddap/erddap:v2.31.2 AS base
+FROM erddap/erddap:v2.31.4 AS base
 
 LABEL organization="ISP-CNR" \
       developers="Alice Cavaliere" \
@@ -52,7 +52,7 @@ FROM base AS dev
 
 FROM base AS prod
 
-  ARG CMS_VERSION="8.1.0"
+  ARG CMS_VERSION="8.1.1"
   LABEL version="${CMS_VERSION}"
   ENV CMS_VERSION="${CMS_VERSION}"
 
