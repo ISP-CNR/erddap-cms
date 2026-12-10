@@ -908,17 +908,7 @@ def dataset_generate_iso19139():
   # DOIs written in ERDDAP, described from doi.org (title; the data's own DOI
   # or a paper's): see doi_metadata and ISO19139.add_dois
   iso_metadata.add_dois(attribute('doi'), lookup=doi_metadata.fetch)
-  iso_metadata.add_link(dataset.link, Protocol.opendap.value, "OPeNDAP URL", "Link to OPeNDAP URL")
-  iso_metadata.add_link(dataset.link+".csv", Protocol.download.value, "Direct download", "Download a CSV version")
-  iso_metadata.add_link(dataset.link+".nc", Protocol.download.value, "Direct download", "Download a NetCDF version")
-
-  if dataset.accessible_to:
-    # dataset is under an ERDDAP-login restriction: note the embargo in the
-    # metadata even though the (still generated) data links require login
-    iso_metadata.set_embargo(
-      "Data access is temporarily restricted (embargo). Please contact the "
-      "point of contact to request access."
-    )
+  add_iso_data_links(iso_metadata, dataset)
 
   lat_max = attribute('geospatial_lat_max')
   lat_min = attribute('geospatial_lat_min')

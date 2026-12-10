@@ -145,3 +145,44 @@ class TestGetPrivateDatasetRoles:
         assert len(roles) == 1
         assert roles[0]["role"] == "PRIVATE_ds1"
         assert roles[0]["title"] == "ds1"  # falls back since there's no title attribute
+
+
+class FakeIsoMetadata:
+    # records what the export writes, in place of ISO19139
+    def __init__(self):
+        self.links = []
+        self.embargo = None
+
+    def add_link(self, link=None, protocol=None, name=None, description=None):
+        self.links.append((link, protocol))
+
+    def set_embargo(self, note):
+        self.embargo = note
+
+
+class TestIsoDataLinks:
+    LINK = "http://localhost:8080/erddap/erddap/tabledap/abc"
+    INFO = "http://localhost:8080/erddap/erddap/info/abc/index.html"
+
+    def export(self, accessible_to):
+        dataset = SimpleNamespace(link=self.LINK, info_link=self.INFO, accessible_to=accessible_to)
+        iso = FakeIsoMetadata()
+        utils.add_iso_data_links(iso, dataset)
+        return iso
+
+    def test_public_dataset_gets_opendap_csv_nc(self):
+        iso = self.export(None)
+        assert iso.links == [
+            (self.LINK, utils.Protocol.opendap.value),
+            (self.LINK + ".csv", utils.Protocol.download.value),
+            (self.LINK + ".nc", utils.Protocol.download.value),
+        ]
+        assert iso.embargo is None
+
+    def test_embargoed_dataset_links_only_the_info_page(self):
+        # OPeNDAP/.csv/.nc answer 401 without an ERDDAP login: none of them
+        # may end up in the GeoNetwork record
+        iso = self.export("PRIVATE_abc,ADMIN")
+        assert iso.links == [(self.INFO, utils.Protocol.webaddress.value)]
+        assert all(not link.startswith(self.LINK) for link, _ in iso.links)
+        assert iso.embargo == utils.EMBARGO_NOTE

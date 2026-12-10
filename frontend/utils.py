@@ -236,6 +236,23 @@ def reload_dataset(datasetID):
 
     return output, error
   
+EMBARGO_NOTE = ("Data access is temporarily restricted (embargo). Please contact the "
+                "point of contact to request access.")
+
+def add_iso_data_links(iso_metadata, dataset):
+    # links to the data in the ISO 19139 export. A dataset under an ERDDAP-login
+    # restriction (accessibleTo, i.e. embargo) answers 401 to anyone not logged
+    # in on its OPeNDAP, .csv and .nc URLs, so it gets only the ERDDAP info page
+    # (public even for private datasets) plus the embargo note
+    if dataset.accessible_to:
+        iso_metadata.add_link(dataset.info_link, Protocol.webaddress.value, "ERDDAP dataset description",
+                              "Dataset description on ERDDAP (data access restricted)")
+        iso_metadata.set_embargo(EMBARGO_NOTE)
+    else:
+        iso_metadata.add_link(dataset.link, Protocol.opendap.value, "OPeNDAP URL", "Link to OPeNDAP URL")
+        iso_metadata.add_link(dataset.link+".csv", Protocol.download.value, "Direct download", "Download a CSV version")
+        iso_metadata.add_link(dataset.link+".nc", Protocol.download.value, "Direct download", "Download a NetCDF version")
+
 def validate_dataset(datasetID):
     env=os.environ 
     bash_command = f"cd /usr/local/tomcat/webapps/erddap/WEB-INF && su tomcat -s /bin/bash -c \"export PATH=$PATH:/opt/java/openjdk/bin/ && bash DasDds.sh {clean_user_input(datasetID)}\""
