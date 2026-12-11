@@ -195,6 +195,14 @@ def compile_datasets_xml():
 
     return output, error
 
+# login providers whose accounts may have no email: ORCID does not always
+# expose it (users can keep it private). Local accounts type it in and the
+# CNR login always provides it, so for them a missing email is an error.
+EMAIL_OPTIONAL_PROVIDERS = {"orcid"}
+
+def email_required(provider):
+    return provider not in EMAIL_OPTIONAL_PROVIDERS
+
 ERDDAP_USERS_XML = "/datasets_xml_parts/users.xml"
 
 def erddap_password_hash(username, password):
