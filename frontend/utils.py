@@ -1064,11 +1064,22 @@ def has_cf_role(dataVariable, value="timeseries_id"):
             return True
     return False
 
+def drop_unnamed_variables(dataVariables):
+    """The dataVariables with a non-empty sourceName."""
+    return [v for v in dataVariables
+            if isinstance(v, dict) and isinstance(v.get('sourceName'), str) and v['sourceName'].strip()]
+
 def fix_generated_xml(xml, datasetID, station_id, cdm_data_type, creator_name,creator_email, latitude, longitude, dataset_dir, institution, infoUrl, temp_filename, license="CC-BY-4.0"):
     # uncomment sourceAttributes nodes
     xml = xml.replace('<!-- sourceAttributes>', '<sourceAttributes>').replace('</sourceAttributes -->', '</sourceAttributes>')
 
     mydict = xmltodict.parse(xml, force_list=FORCE_LIST)
+
+    # a column without a name (typically a CSV whose lines end with the
+    # delimiter, "...,last_column,") becomes a variable with an empty
+    # sourceName, which ERDDAP rejects ("No valid data files"): drop it, the
+    # file's columns that are not variables are ignored by ERDDAP
+    mydict['dataset']['dataVariable'] = drop_unnamed_variables(mydict['dataset'].get('dataVariable') or [])
 
     # re-add any NetCDF variable that GenerateDatasetsXml dropped because its only
     # dimension was excluded as a size-1 "container" dim (see _build_args_for_multidim_nc)

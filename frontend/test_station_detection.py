@@ -258,3 +258,20 @@ def test_subset_variables_follow_the_renamed_coordinates(data_csv):
                                     "/datasets_data/dsid/", "Inst", "http://info", data_csv)
     dataset = xmltodict.parse(f"<root>{fixed}</root>", force_list=utils.FORCE_LIST)["root"]["dataset"]
     assert utils.get_att_value(dataset["addAttributes"], "subsetVariables") == "longitude, site"
+
+
+def test_unnamed_column_is_dropped(data_csv):
+    # a CSV whose lines end with the delimiter ("...,Days_since_snowmelt,") has
+    # a last column without a name: GenerateDatasetsXml lists it with an empty
+    # sourceName (destinationName "a"), which ERDDAP rejects
+    unnamed = ("<dataVariable><sourceName></sourceName><destinationName>a</destinationName>"
+               "<dataType>String</dataType><addAttributes></addAttributes></dataVariable>")
+    variables, _ = _fix(data_csv, [_var("time", "double"), _var("temperature", "double"), unnamed])
+    assert "a" not in variables
+    assert "time" in variables and "temperature" in variables
+
+
+def test_drop_unnamed_variables():
+    keep = {"sourceName": "x", "destinationName": "x"}
+    assert utils.drop_unnamed_variables(
+        [keep, {"sourceName": None}, {"sourceName": "  "}, {"destinationName": "a"}]) == [keep]
