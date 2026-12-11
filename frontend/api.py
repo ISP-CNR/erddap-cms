@@ -23,7 +23,6 @@ from erddapy import ERDDAP
 import shutil
 import requests
 from pathlib import Path
-from institutes import institutes_list
 from creator import creator_name_error, creator_kind
 from logger_config import logger
 
@@ -118,6 +117,39 @@ def save(dataset):
                 "error": "contributor_name, contributor_email and contributor_institution must have "
                          f"the same number of ';'-separated entries (got {contributor_counts})"
             }, 400
+
+        # contributor_role (ISO codes) is parallel to the names too, but an
+        # old value kept as it was (EMSO roles, any length) is not checked
+        roles = _global_attribute('contributor_role')
+        role_count = len([r for r in contributors.split_roles(roles, contributor_counts['contributor_name']) if r])
+        if roles and role_count != contributor_counts['contributor_name']:
+            try:
+                with open(filepath, encoding='utf-8') as previous:
+                    previous_roles = iso_uuid.get_global_attribute(previous.read(), 'contributor_role')
+            except OSError:
+                previous_roles = None
+            if roles != previous_roles:
+                return {
+                    "error": "contributor_role must have one entry per contributor_name "
+                             f"(got {role_count} roles for {contributor_counts['contributor_name']} names)"
+                }, 400
+
+        # ORCID iDs (optional): one entry per contributor, each empty or a
+        # valid ORCID (format and check digit)
+        orcids = _global_attribute('contributor_orcid')
+        if orcids:
+            entries = [v.strip() for v in orcids.split(';')]
+            if len(entries) != contributor_counts['contributor_name']:
+                return {
+                    "error": "contributor_orcid must have one entry (possibly empty) per contributor_name "
+                             f"(got {len(entries)} for {contributor_counts['contributor_name']} names)"
+                }, 400
+        else:
+            entries = []
+        bad = [v for v in entries + [_global_attribute('creator_orcid').strip()]
+               if v and contributors.normalize_orcid(v) is None]
+        if bad:
+            return {"error": f"not a valid ORCID iD: {', '.join(bad)} (expected e.g. 0000-0002-1825-0097)"}, 400
 
         # the creator is one person or one organisation: several names in
         # creator_name became a single "author" with all of them in the ISO
@@ -830,11 +862,17 @@ def dataset_generate_iso19139():
     return value.strip() if isinstance(value, str) else ""
 
   creator = text_attribute('creator_name')
+  creator_type = text_attribute('creator_type')
+  # ORCID iDs: the name is written as a link to orcid.org (gmx:Anchor);
+  # missing or not valid -> plain name. Only a person has one
+  creator_orcid = (contributors.normalize_orcid(text_attribute('creator_orcid')) or None
+                   if creator_kind(creator_type) == "person" else None)
   iso_metadata.set_creator(
       creator,
       text_attribute('creator_email'),
       text_attribute('creator_institution') or text_attribute('institution'),
-      text_attribute('creator_type'))
+      creator_type,
+      orcid=creator_orcid)
 
   for i, name in enumerate(names):
     if not name or name.lower() == creator.lower():

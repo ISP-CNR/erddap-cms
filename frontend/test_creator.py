@@ -129,3 +129,34 @@ class TestSetCreator:
         xml = xmltodict.unparse(m.mydict, full_document=False)
         assert "<gmd:individualName>" not in xml
         assert xml.count("<gmd:organisationName><gco:CharacterString>CREATOR</gco:CharacterString>") == 3
+
+
+class TestCreatorWithContributorRoles:
+    # creator_type together with the contributors editor (roles, ORCID)
+    ORCID = "0000-0002-1825-0097"
+
+    def export(self, creator_type, orcid=None):
+        m = iso_module.ISO19139(REC)
+        m.set_creator("CREATOR", "creator@cnr.it", ISP, creator_type, orcid=orcid)
+        m.addPoC("Doe, John", "g@cnr.it", ISP, "processor", orcid=self.ORCID)
+        m.addPoC("", "", ISP, "custodian")   # an organisation as contributor
+        m.drop_unused_contributor_poc()
+        return parties(m)
+
+    def test_person_creator_orcid_on_pi_and_author_not_on_contact(self):
+        contact, pi, author, processor, custodian = self.export("person", self.ORCID)
+        assert text(contact, "gmd:individualName") == "CREATOR"
+        link = {"@xlink:href": f"https://orcid.org/{self.ORCID}", "#text": "CREATOR"}
+        assert pi["gmd:individualName"]["gmx:Anchor"] == link
+        assert author["gmd:individualName"]["gmx:Anchor"] == link
+        assert (role(author), role(processor), role(custodian)) == ("author", "processor", "custodian")
+        assert processor["gmd:individualName"]["gmx:Anchor"]["#text"] == "Doe, John"
+        assert "gmd:individualName" not in custodian and text(custodian, "gmd:organisationName") == ISP
+
+    def test_institution_creator_is_an_organisation_with_roles_kept(self):
+        contact, pi, author, processor, custodian = self.export("institution")
+        for party in (contact, pi, author):
+            assert "gmd:individualName" not in party
+            assert text(party, "gmd:organisationName") == "CREATOR"
+        assert role(pi) == "principalInvestigator" and role(author) == "author"
+        assert role(processor) == "processor"
