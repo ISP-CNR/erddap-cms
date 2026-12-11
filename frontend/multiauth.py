@@ -207,10 +207,12 @@ def load_and_authorize_dataset(f):
     @wraps(f)
     def wrapper(*args, **kwargs):
         dataset = get_dataset(clean_user_input(request.args.get('id') or request.form.get('id') or request.json.get('id')), current_user)
-        dataset.validated = get_dataset_validity(dataset.id)
-        dataset.publish_requested = get_dataset_publish_requested(dataset.id)
+        # None: no such dataset, or the user can't read it -> 401 (it used to
+        # be read before this check, a 500 for a user without access)
         if not dataset:
             abort(401)
+        dataset.validated = get_dataset_validity(dataset.id)
+        dataset.publish_requested = get_dataset_publish_requested(dataset.id)
         return f(dataset, *args, **kwargs)
     return wrapper
 
