@@ -68,10 +68,15 @@ def save(dataset):
     filepath = xmldir+"/"+dataset.filename
     filecontent = request.json['text']
 
+    # nothing that ERDDAP could not read is ever written, for anyone (admins
+    # included): the file would make ERDDAP drop the dataset at the next load
     try:
         new_dataset = xmltodict.parse(filecontent, force_list=FORCE_LIST)['dataset']
-    except Exception:
-        new_dataset = None
+    except Exception as e:
+        reason = "no <dataset> element" if isinstance(e, (KeyError, TypeError)) else str(e)
+        return {"error": f"Invalid XML ({reason}), nothing was saved"}, 400
+    if not isinstance(new_dataset, dict):
+        return {"error": "Invalid XML (empty <dataset> element), nothing was saved"}, 400
 
     if not multiauth.current_user.is_admin():
         # the custom "Accessible to (ERDDAP roles)" field and the
@@ -79,9 +84,6 @@ def save(dataset):
         # edit form (edit.html) - enforce that here too, since a non-admin
         # with edit access to this dataset could otherwise POST arbitrary
         # XML directly and set accessibleTo to anything (e.g. "ADMIN")
-        if new_dataset is None:
-            return {"error": "Invalid XML"}, 400
-
         new_accessible_to = new_dataset.get('accessibleTo')
         new_graphs = new_dataset.get('graphsAccessibleTo')
         default_accessible_to = f"PRIVATE_{dataset.id},ADMIN"

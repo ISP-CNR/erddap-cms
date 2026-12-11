@@ -280,6 +280,21 @@ function getDataVarAttrObjectForXML(dataVarAttributes) { //dataVarAttributes is 
   return newDataVarAttributes;
 }
 
+// datasetObj comes from xmltodict (api/edit.html), which keeps an element's
+// text next to its attributes under "#text"; toXML() expects "#" and would
+// write "#text" out as an element (<#text>...</#text>: broken XML), e.g. for
+// <connectionProperty name="user">...</connectionProperty>.
+function datasetToXML(data) {
+  const convert = value => {
+    if (Array.isArray(value)) return value.map(convert);
+    if (value === null || typeof value !== 'object') return value;
+    const out = {};
+    for (const [key, item] of Object.entries(value)) out[key === '#text' ? '#' : key] = convert(item);
+    return out;
+  };
+  return toXML(convert(data), null, 2);
+}
+
 function generateXMLfromForm() {
 
   let globalInputs = document.querySelectorAll("[id^='global_']:is(input, select):not(.deleted_field)")
@@ -297,7 +312,7 @@ function generateXMLfromForm() {
 
   if(data.dataset['@type'].includes("FromErddap")) {
     data.dataset.sourceUrl = document.getElementById('global_sourceUrl').value;
-    const datasetXML = toXML(data, null, 2);
+    const datasetXML = datasetToXML(data);
     return datasetXML;
   }
   
@@ -446,7 +461,7 @@ function generateXMLfromForm() {
     data.dataset.axisVariable.push(newAxisVariables[key]);
   });
 
-  const datasetXML = toXML(data, null, 2);
+  const datasetXML = datasetToXML(data);
 
   return datasetXML;
 }
@@ -705,16 +720,9 @@ function enableDataset(input, id) {
   
   data.dataset['@active'] = input.checked;
 
-  const xml = toXML(data, null, 2);
+  const xml = datasetToXML(data);
 
-  fetch(`${URL_PATH}/api/dataset/xml/save?id=${id}`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({ text : xml })
-  })
-  .then(response => {
+  postSave(id, xml, () => {
     original_xml = xml;
     location.reload(true);
   });
