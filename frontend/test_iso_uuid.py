@@ -351,6 +351,42 @@ class TestKeepFromExistingRecord:
                         "https://www.researchinsvalbard.no/project/6622",
                         f"https://doi.org/10.71761/{REC}"]
 
+    def reexport(self, old_links, new_links):
+        # a previous CMS export of the dataset (old_links) is in GeoNetwork with
+        # the project page and the DOI; the new export writes new_links
+        data = f"{ERDDAP}/erddap/tabledap/{DS}"
+        info = f"{ERDDAP}/erddap/info/{DS}/index.html"
+        urls = {"opendap": data, "csv": data + ".csv", "nc": data + ".nc", "info": info}
+        gn = iso_module.ISO19139(REC)
+        for name in old_links:
+            gn.add_link(urls[name], "WWW:LINK-1.0-http--link", name)
+        gn.add_link("https://www.researchinsvalbard.no/project/6622", "WWW:LINK-1.0-http--link", "project")
+        gn.add_link(f"https://doi.org/10.71761/{REC}", "DOI", "DOI")
+        m = iso_module.ISO19139(REC)
+        m.own_data_links(urls.values())
+        for name in new_links:
+            m.add_link(urls[name], "WWW:LINK-1.0-http--link", name)
+        m.keep_from_existing_record({"record": gn.mydict["gmd:MD_Metadata"]})
+        options = m.mydict["gmd:MD_Metadata"]["gmd:distributionInfo"]["gmd:MD_Distribution"][
+            "gmd:transferOptions"]["gmd:MD_DigitalTransferOptions"]
+        found = [iso_module._link_url(o["gmd:onLine"]) for o in options]
+        names = {v: k for k, v in urls.items()}
+        return [names.get(u, u) for u in found]
+
+    def test_reexport_under_embargo_drops_the_data_links(self):
+        # the dataset went under embargo: .csv/.nc/OPeNDAP answer 401 now
+        assert self.reexport(["opendap", "csv", "nc"], ["info"]) == [
+            "info", "https://www.researchinsvalbard.no/project/6622", f"https://doi.org/10.71761/{REC}"]
+
+    def test_reexport_after_embargo_drops_the_info_page(self):
+        assert self.reexport(["info"], ["opendap", "csv", "nc"]) == [
+            "opendap", "csv", "nc",
+            "https://www.researchinsvalbard.no/project/6622", f"https://doi.org/10.71761/{REC}"]
+
+    def test_old_http_links_count_as_the_same(self):
+        assert iso_module._url_key("http://ERDDAP.example.org/erddap/x/") == \
+            iso_module._url_key("https://erddap.example.org/erddap/x")
+
     def test_doi_citation_identifier_kept(self):
         citation = self.export()["gmd:identificationInfo"]["gmd:MD_DataIdentification"][
             "gmd:citation"]["gmd:CI_Citation"]

@@ -243,7 +243,11 @@ def add_iso_data_links(iso_metadata, dataset):
     # links to the data in the ISO 19139 export. A dataset under an ERDDAP-login
     # restriction (accessibleTo, i.e. embargo) answers 401 to anyone not logged
     # in on its OPeNDAP, .csv and .nc URLs, so it gets only the ERDDAP info page
-    # (public even for private datasets) plus the embargo note
+    # (public even for private datasets) plus the embargo note. All four are
+    # the CMS's own links: a re-export drops from the GeoNetwork record those
+    # it no longer writes
+    iso_metadata.own_data_links([dataset.link, dataset.link+".csv", dataset.link+".nc",
+                                 dataset.info_link])
     if dataset.accessible_to:
         iso_metadata.add_link(dataset.info_link, Protocol.webaddress.value, "ERDDAP dataset description",
                               "Dataset description on ERDDAP (data access restricted)")

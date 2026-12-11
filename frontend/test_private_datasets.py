@@ -152,6 +152,10 @@ class FakeIsoMetadata:
     def __init__(self):
         self.links = []
         self.embargo = None
+        self.owned = None
+
+    def own_data_links(self, urls):
+        self.owned = list(urls)
 
     def add_link(self, link=None, protocol=None, name=None, description=None):
         self.links.append((link, protocol))
@@ -186,3 +190,9 @@ class TestIsoDataLinks:
         assert iso.links == [(self.INFO, utils.Protocol.webaddress.value)]
         assert all(not link.startswith(self.LINK) for link, _ in iso.links)
         assert iso.embargo == utils.EMBARGO_NOTE
+
+    def test_all_dataset_links_are_owned_either_way(self):
+        # a re-export drops the ones not written now from the GeoNetwork record
+        for accessible_to in (None, "PRIVATE_abc"):
+            assert self.export(accessible_to).owned == [
+                self.LINK, self.LINK + ".csv", self.LINK + ".nc", self.INFO]

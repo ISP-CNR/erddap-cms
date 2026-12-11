@@ -245,6 +245,14 @@ class ISO19139:
   def end_time_period(self, value):
     self.mydict["gmd:MD_Metadata"]["gmd:identificationInfo"]["gmd:MD_DataIdentification"]["gmd:extent"]["gmd:EX_Extent"]["gmd:temporalElement"]["gmd:EX_TemporalExtent"]["gmd:extent"]["gml:TimePeriod"]["gml:endPosition"] = value
 
+  def own_data_links(self, urls):
+    """The dataset's own ERDDAP links (data access and info page), whether
+    this export writes them or not: on a re-export, those the CMS doesn't
+    write now are dropped from the GeoNetwork record (see
+    keep_from_existing_record), e.g. the download links of a dataset that
+    went under embargo."""
+    self.owned_link_urls = {_url_key(u) for u in urls if u}
+
   def add_link(self, link=None, protocol=None, name=None, description=None):
     if "gmd:transferOptions" not in self.mydict["gmd:MD_Metadata"]["gmd:distributionInfo"]["gmd:MD_Distribution"].keys():
       self.mydict["gmd:MD_Metadata"]["gmd:distributionInfo"]["gmd:MD_Distribution"].update({"gmd:transferOptions": {"gmd:MD_DigitalTransferOptions" : [] }})
@@ -393,7 +401,7 @@ class ISO19139:
     keep = set(self.kept_from_gn)
     self.mydict["gmd:MD_Metadata"] = _merge(cms, gn, MD_METADATA_ORDER, MD_METADATA_OWNED, {
       "gmd:identificationInfo": lambda c, g: _merge_identification(c, g, previous_keywords, keep),
-      "gmd:distributionInfo": _merge_distribution,
+      "gmd:distributionInfo": lambda c, g: _merge_distribution(c, g, getattr(self, "owned_link_urls", None)),
       "gmd:dataQualityInfo": _merge_data_quality,
     })
 
@@ -814,20 +822,28 @@ def _merge_constraints(cms_value, gn_value):
   return merged or None
 
 
-def _merge_distribution(cms_info, gn_info):
+def _merge_distribution(cms_info, gn_info, owned_urls=None):
   cms = (cms_info or {}).get("gmd:MD_Distribution") or {}
   gn_first = _single(gn_info) or {}
   gn = gn_first.get("gmd:MD_Distribution") or {}
 
   def transfer(cms_options, gn_options):
     # the CMS's links, then every GN link with another URL (DOI, project
-    # pages, ...), all in one MD_DigitalTransferOptions
-    onlines = []
-    for block in _as_list(cms_options) + _as_list(gn_options):
-      for options in _as_list((block or {}).get("gmd:MD_DigitalTransferOptions")):
-        for online in _as_list((options or {}).get("gmd:onLine")):
-          if online and online.get("gmd:CI_OnlineResource"):
-            onlines.append(online)
+    # pages, ...), all in one MD_DigitalTransferOptions. GN links to the
+    # dataset's own ERDDAP pages (owned_urls) that the CMS doesn't write
+    # this time are dropped: e.g. .csv/.nc after the dataset went under
+    # embargo, the info page after the embargo ended
+    def onlines_of(blocks):
+      for block in _as_list(blocks):
+        for options in _as_list((block or {}).get("gmd:MD_DigitalTransferOptions")):
+          for online in _as_list((options or {}).get("gmd:onLine")):
+            if online and online.get("gmd:CI_OnlineResource"):
+              yield online
+    cms_onlines = list(onlines_of(cms_options))
+    written = {_url_key(_link_url(o)) for o in cms_onlines}
+    onlines = cms_onlines + [o for o in onlines_of(gn_options)
+                             if not (owned_urls and _url_key(_link_url(o)) in owned_urls
+                                     and _url_key(_link_url(o)) not in written)]
     seen, kept = {}, []
     for online in onlines:
       url = _link_url(online)
@@ -875,6 +891,16 @@ def _merge_data_quality(cms_info, gn_info):
                  {"gmd:lineage": lambda c, g: lineage})
   merged = [dict(gn_items[0], **{"gmd:DQ_DataQuality": first})] + gn_items[1:]
   return merged if len(merged) > 1 else merged[0]
+
+
+def _url_key(url):
+  """A URL compared without scheme, case of the host or final slash: an
+  old export may link ERDDAP over http, a newer one over https."""
+  if not isinstance(url, str):
+    return None
+  url = re.sub(r"^https?://", "", url.strip().rstrip("/"))
+  host, sep, rest = url.partition("/")
+  return host.lower() + sep + rest
 
 
 def _link_url(online):
