@@ -6,6 +6,7 @@ from main import app
 from pathlib import Path
 import os
 import doi_metadata
+from creator import creator_kind
 
 filepath = '/var/www/html/frontend/static/xml/iso19139.xml'
 
@@ -94,10 +95,7 @@ class ISO19139:
     point_of_contacts = self.mydict["gmd:MD_Metadata"]["gmd:identificationInfo"]["gmd:MD_DataIdentification"]["gmd:pointOfContact"]
     del point_of_contacts[1]
 
-  def addPoC(self, name, email, organisation, role="author", orcid=None):
-    # role: an ISO CI_RoleCode (contributors.iso_role); the creator and
-    # contributors without a role are "author". orcid: a valid ORCID iD
-    # (contributors.normalize_orcid) or None
+  def addPoC(self, name, email, organisation, creator_type=None):
 
     data_identification = (
         self.mydict["gmd:MD_Metadata"]
@@ -122,7 +120,7 @@ class ISO19139:
 
         poc["gmd:contactInfo"]["gmd:CI_Contact"]["gmd:address"]["gmd:CI_Address"]["gmd:electronicMailAddress"]["gco:CharacterString"] = email
 
-        poc["gmd:role"]["gmd:CI_RoleCode"]["@codeListValue"] = role
+        set_party_name(poc, name, organisation, creator_type)
 
         self._first_poc_used = True
 
@@ -160,8 +158,22 @@ class ISO19139:
             }
         }
     )
-    if not name:   # an organisation
-        point_of_contacts[-1]["gmd:CI_ResponsibleParty"].pop("gmd:individualName")
+    set_party_name(point_of_contacts[-1]["gmd:CI_ResponsibleParty"], name, organisation, creator_type)
+
+  def set_creator(self, name, email, organisation, creator_type=None):
+    """The dataset creator (ACDD creator_name/_email/_type) as the metadata
+    contact, the principal investigator and the first author (GeoNetwork's
+    "Cite dataset" and the DataCite crosswalk list only author-like roles).
+    An institution or group is written as an organisation and a position as
+    a position name, never as a person (see set_party_name)."""
+    md = self.mydict["gmd:MD_Metadata"]
+    parties = [md["gmd:contact"]["gmd:CI_ResponsibleParty"],
+               md["gmd:identificationInfo"]["gmd:MD_DataIdentification"]["gmd:pointOfContact"][0]["gmd:CI_ResponsibleParty"]]
+    for party in parties:
+      party["gmd:contactInfo"]["gmd:CI_Contact"]["gmd:address"]["gmd:CI_Address"]["gmd:electronicMailAddress"]["gco:CharacterString"] = email
+      set_party_name(party, name, organisation, creator_type)
+    if name:
+      self.addPoC(name, email, organisation, creator_type)
  
   #def PoCfullname(self, value, index):
   #  self.mydict["gmd:MD_Metadata"]["gmd:identificationInfo"]["gmd:MD_DataIdentification"]["gmd:pointOfContact"][1]["gmd:CI_ResponsibleParty"]["gmd:individualName"]["gco:CharacterString"] = value
@@ -484,6 +496,32 @@ DISTRIBUTION_ORDER = ["gmd:distributionFormat", "gmd:distributor", "gmd:transfer
 DISTRIBUTION_OWNED = {"gmd:distributionFormat", "gmd:distributor"}
 
 _MISSING = object()
+
+
+def set_party_name(party, name, organisation, creator_type=None):
+  """Write who a gmd:CI_ResponsibleParty is, by ACDD creator_type
+  (see creator.creator_kind): a person as individualName with the
+  organisation; an institution or group as organisationName only, with no
+  individualName (so GeoNetwork and the DataCite crosswalk see an
+  organisation, not a person called like one); a position as positionName,
+  with the organisation. Element order is ISO's: individualName,
+  organisationName, positionName, then the rest."""
+  kind = creator_kind(creator_type)
+  if kind == "organisation":
+    individual, org, position = None, name, None
+  elif kind == "position":
+    individual, org, position = None, organisation, name
+  else:
+    individual, org, position = name, organisation, None
+  rest = [(k, v) for k, v in party.items()
+          if k not in ("gmd:individualName", "gmd:organisationName", "gmd:positionName")]
+  party.clear()
+  if individual is not None:
+    party["gmd:individualName"] = {"gco:CharacterString": individual}
+  party["gmd:organisationName"] = {"gco:CharacterString": org or ""}
+  if position is not None:
+    party["gmd:positionName"] = {"gco:CharacterString": position}
+  party.update(rest)
 
 
 def _as_list(value):

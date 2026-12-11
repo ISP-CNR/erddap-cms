@@ -23,6 +23,8 @@ from erddapy import ERDDAP
 import shutil
 import requests
 from pathlib import Path
+from institutes import institutes_list
+from creator import creator_name_error, creator_kind
 from logger_config import logger
 
 @app.after_request
@@ -117,38 +119,13 @@ def save(dataset):
                          f"the same number of ';'-separated entries (got {contributor_counts})"
             }, 400
 
-        # contributor_role (ISO codes) is parallel to the names too, but an
-        # old value kept as it was (EMSO roles, any length) is not checked
-        roles = _global_attribute('contributor_role')
-        role_count = len([r for r in contributors.split_roles(roles, contributor_counts['contributor_name']) if r])
-        if roles and role_count != contributor_counts['contributor_name']:
-            try:
-                with open(filepath, encoding='utf-8') as previous:
-                    previous_roles = iso_uuid.get_global_attribute(previous.read(), 'contributor_role')
-            except OSError:
-                previous_roles = None
-            if roles != previous_roles:
-                return {
-                    "error": "contributor_role must have one entry per contributor_name "
-                             f"(got {role_count} roles for {contributor_counts['contributor_name']} names)"
-                }, 400
-
-        # ORCID iDs (optional): one entry per contributor, each empty or a
-        # valid ORCID (format and check digit)
-        orcids = _global_attribute('contributor_orcid')
-        if orcids:
-            entries = [v.strip() for v in orcids.split(';')]
-            if len(entries) != contributor_counts['contributor_name']:
-                return {
-                    "error": "contributor_orcid must have one entry (possibly empty) per contributor_name "
-                             f"(got {len(entries)} for {contributor_counts['contributor_name']} names)"
-                }, 400
-        else:
-            entries = []
-        bad = [v for v in entries + [_global_attribute('creator_orcid').strip()]
-               if v and contributors.normalize_orcid(v) is None]
-        if bad:
-            return {"error": f"not a valid ORCID iD: {', '.join(bad)} (expected e.g. 0000-0002-1825-0097)"}, 400
+        # the creator is one person or one organisation: several names in
+        # creator_name became a single "author" with all of them in the ISO
+        # record and on DataCite; the other people go in contributor_name
+        creator_error = creator_name_error(_global_attribute('creator_name'),
+                                           _global_attribute('creator_email'))
+        if creator_error:
+            return {"error": creator_error}, 400
 
     # standard_name is optional and kept only if it is a CF standard name
     # (same rule as the edit page, here also for the XML tab)
@@ -822,27 +799,6 @@ def dataset_generate_iso19139():
   iso_metadata.title(attribute('title'))
   iso_metadata.lineage(attribute('history'))
 
-  # creator_type "institution" (or "group"): creator_name is an
-  # organisation, written as organisationName only (no person's name), so
-  # GeoNetwork and DataCite do not take it for a person
-  creator_is_org = contributors.creator_is_organisation(attribute('creator_type'))
-  creator_name = attribute('creator_name') if isinstance(attribute('creator_name'), str) else ""
-  creator_org = creator_name if creator_is_org else attribute('institution')
-
-  iso_metadata.metadata_creator_name("" if creator_is_org else creator_name)
-  iso_metadata.metadata_organization_name(creator_org)
-  iso_metadata.metadata_creator_email(attribute('creator_email'))
-
-  # ORCID iDs: the name is written as a link to orcid.org (gmx:Anchor);
-  # missing or not valid -> plain name. An organisation has none.
-  creator_orcid = None if creator_is_org else (contributors.normalize_orcid(attribute('creator_orcid')) or None)
-  iso_metadata.PIfullname("" if creator_is_org else creator_name, creator_orcid)
-  iso_metadata.PIemail(attribute('creator_email'))
-  iso_metadata.PIorganisation(creator_org)
-  
-  
-  
-  
   # contributors are optional: a missing attribute comes back from ERDDAP as
   # None (or NaN from pandas when the value is empty), which used to crash
   # .split() and turn the whole export into a 500
@@ -863,19 +819,22 @@ def dataset_generate_iso19139():
 
   app.logger.info("contributor_institution: %r", institutions)
 
-  # the creator is also the first author: GeoNetwork's "Cite dataset" lists
-  # only the author contacts, so as principalInvestigator alone the creator
-  # was missing from the citation (only the contributors were cited)
-  creator = attribute('creator_name')
-  creator = creator.strip() if isinstance(creator, str) else ""
-  if creator:
-    creator_email = attribute('creator_email')
-    iso_metadata.addPoC(
-        "" if creator_is_org else creator,
-        creator_email if isinstance(creator_email, str) else "",
-        creator_org if isinstance(creator_org, str) else "",
-        orcid=creator_orcid
-    )
+  # the creator is the metadata contact, the principal investigator and
+  # also the first author: GeoNetwork's "Cite dataset" lists only the author
+  # contacts, so as principalInvestigator alone the creator was missing from
+  # the citation. creator_type says whether it is a person, an organisation
+  # (institution, group) or a position; its organisation is
+  # creator_institution, else the dataset's institution
+  def text_attribute(name):
+    value = attribute(name)
+    return value.strip() if isinstance(value, str) else ""
+
+  creator = text_attribute('creator_name')
+  iso_metadata.set_creator(
+      creator,
+      text_attribute('creator_email'),
+      text_attribute('creator_institution') or text_attribute('institution'),
+      text_attribute('creator_type'))
 
   for i, name in enumerate(names):
     if not name or name.lower() == creator.lower():

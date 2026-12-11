@@ -1111,6 +1111,9 @@ def fix_generated_xml(xml, datasetID, station_id, cdm_data_type, creator_name,cr
     mydict['dataset']['@active'] = 'false'
     mydict['dataset']['addAttributes'] = edit_or_add_att(mydict['dataset']['addAttributes'], {'#text': cdm_data_type, '@name': 'cdm_data_type'})
     mydict['dataset']['addAttributes'] = edit_or_add_att(mydict['dataset']['addAttributes'], {'#text': creator_name, '@name': 'creator_name'})
+    # the creator is the CMS user creating the dataset: a person (the edit
+    # page lets them change it to an institution, group or position)
+    mydict['dataset']['addAttributes'] = edit_or_add_att(mydict['dataset']['addAttributes'], {'#text': 'person', '@name': 'creator_type'})
     mydict['dataset']['addAttributes'] = edit_or_add_att(mydict['dataset']['addAttributes'], {'#text': creator_email, '@name': 'creator_email'})
     mydict['dataset']['addAttributes'] = edit_or_add_att(mydict['dataset']['addAttributes'], {'#text': "", '@name': 'creator_url'})
 

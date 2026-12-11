@@ -1,6 +1,19 @@
 <div class="mb-3" id="{{field_id}}_group" >
     {% if required or disabled %}
-    <label for="{{field_id}}" class="form-label" id="{{field_id}}_label">{{field_label}} * </label>
+    <label for="{{field_id}}" class="form-label" id="{{field_id}}_label">{{field_label}} * 
+        {% if field_label == "creator_name" %}
+            <small class="fw-bold text-muted">(one person or one institution only: set creator_type to match; other people go in contributor_name)</small>
+        {% endif %}
+        {% if field_label == "contributor_name" %}
+            <small class="fw-bold text-muted">(one badge per contributor: type a name and press Enter)</small>
+            {% endif %}
+            {% if field_label == "contributor_email" %}
+            <small class="fw-bold text-muted">(one email per contributor, in the same order as the names)</small>
+        {% endif %}
+        {% if field_label == "contributor_institution" %}
+            <small class="fw-bold text-muted">(select the institute for each contributor)</small>
+        {% endif %}
+    </label>
     {% else %}
     <label for="{{field_id}}" class="form-label" id="{{field_id}}_label">{{field_label}} 
         {% if field_id == "global_keywords" %}
@@ -57,6 +70,26 @@
         {# what is actually saved when the dataset is private: the license plus
            the embargo note (filled by edit.js, hidden for public datasets) #}
         <div id="license_saved_preview" class="w-100 mt-1 order-last small text-muted d-none"></div>
+    {% elif field_id == "global_creator_type" %}
+        {# ACDD creator_type: who creator_name is. The ISO export writes an
+           institution or group as an organisation and a position as a
+           position name, not as a person (see ISO19139.set_party) #}
+        {% set creator_types = [("person", "person - a named individual"),
+                                ("institution", "institution - an organisation"),
+                                ("group", "group - a team or project"),
+                                ("position", "position - a role, e.g. Data manager")] %}
+        {% set creator_type_value = (field_value or "person")|lower %}
+        <select class="form-select" id="{{field_id}}" name="{{field_label}}"
+                aria-describedby="{{field_label}}_info"
+                {% if required %} required{% endif %}
+                {% if disabled %} disabled{% endif %}>
+          {% for value, label in creator_types %}
+          <option value="{{ value }}" {% if creator_type_value == value %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+          {% if creator_type_value not in creator_types|map('first')|list %}
+          <option value="{{ field_value }}" selected>{{ field_value }} (not an ACDD value)</option>
+          {% endif %}
+        </select>
     {% elif field_label == "keywords" and field_id == "global_keywords" %}
         {# ERDDAP has a single `keywords` attribute: the page shows it as two
            fields, GCMD Science Keywords (picker, options loaded by common.js)
