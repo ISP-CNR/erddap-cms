@@ -829,10 +829,18 @@ $(document).ready(() => {
   else group.prepend(note);
 });
 
-$(document).ready(() => {
-  const contributorEmail = document.getElementById('global_contributor_email');
-  const contributorName = document.getElementById('global_contributor_name');
-  const contributorInstitution = document.getElementById('global_contributor_institution');
+// ---- contributors table (edit/contributors.html) -------------------------
+// One row per person: name, email, institution, role (ISO 19115
+// CI_RoleCode). Saved as the parallel ";"-separated global attributes
+// contributor_name, contributor_email, contributor_institution and
+// contributor_role. A role that is not an ISO code (ISP's EMSO datasets have
+// DataCite types, space-separated: "DataManager Supervisor Researcher") shows
+// as author and is written back as it was, in the same format, unless the
+// role of that row is changed.
+const contributorsTable = (() => {
+  const dataEl = document.getElementById('contributors_data');
+  const tbody = document.getElementById('contributors_rows');
+  if (!dataEl || !tbody) return null;
 
   const config = JSON.parse(dataEl.textContent);
   const ROLES = config.roles;                      // {code: explanation}

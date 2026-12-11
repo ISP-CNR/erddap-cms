@@ -262,6 +262,51 @@ label[for=dt-length-0]
   color: #000;
 }
 
+/* edit page, contributors table: wrap long creator names/emails (addons.css
+   keeps every table cell on one line) */
+#contributors_table td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* one font size for the whole table (inputs, selects, creator row),
+   smaller only for the notes below */
+#contributors_table td,
+#contributors_table td .form-control,
+#contributors_table td .form-select,
+#contributors_table td .ts-control,
+#contributors_table td .ts-control input {
+  font-size: .875rem;
+}
+/* a row with messages below: no line between the row and the messages */
+#contributors_table tr.has-messages > td {
+  border-bottom-width: 0;
+}
+/* notes: below a contributor's row (e.g. same person as the creator) and
+   under the role (EMSO role kept as written) */
+#contributors_table .contributor-raw-role,
+#contributors_table .contributor-name-note {
+  font-size: .7rem;
+  line-height: 1.2;
+  margin-top: .2rem;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+/* institution: one line, cut with "..." (full name in the tooltip) */
+#contributors_table .contributor-institution-cell {
+  overflow-wrap: normal;
+}
+#contributors_table .contributor-institution-cell .ts-control {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  overflow: hidden;
+}
+#contributors_table .contributor-institution-cell .ts-control > .item {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
 /* edit page: keywords of a dataset with keywords_uri are read-only (edit.js) */
 .keywords-locked .ts-wrapper .item .remove,
 .keywords-locked .ts-wrapper .ts-control > input { display: none !important; }
