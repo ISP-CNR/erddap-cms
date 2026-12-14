@@ -1287,9 +1287,14 @@ const contributorsTable = (() => {
   // (as GeoNetwork's crosswalk lists them when a DOI is requested there)
   function showCreator() {
     const owner = creator();
-    document.getElementById('contributors_creator_name').textContent = owner.name || '(creator_name is empty)';
-    document.getElementById('contributors_creator_email').textContent = owner.email;
-    document.getElementById('contributors_creator_institution').textContent = owner.institution;
+    const show = (id, text) => {
+      const box = document.getElementById(id);
+      box.textContent = text || '';
+      box.title = text || '';
+    };
+    show('contributors_creator_name', owner.name || '(creator_name is empty)');
+    show('contributors_creator_email', owner.email);
+    show('contributors_creator_institution', owner.institution);
     document.getElementById('contributors_creator_badge').textContent =
       owner.isOrg ? 'Creator \u00b7 institution \u00b7 first author' : 'Creator \u00b7 first author';
     // an organisation has no ORCID

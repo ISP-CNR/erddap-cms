@@ -293,6 +293,28 @@ a.status-request:hover { background: #ffe69c; color: #523e02; text-decoration: u
   overflow-wrap: normal;
   word-break: normal;
 }
+/* creator row: plain text in the font and colour of the inputs of the other
+   rows, one line cut with "..." (full value in the tooltip); name, email and
+   institution start where the badge starts and sit on the same line */
+#contributors_table .contributor-readonly {
+  padding: calc(.25rem + 1px) 0;
+  color: var(--bs-body-color);
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  overflow-wrap: normal;
+}
+#contributors_creator_row > td:has(.contributor-readonly) {
+  vertical-align: top;
+}
+/* creator row: a darker background than the other rows, name in bold */
+#contributors_table #contributors_creator_row {
+  --bs-table-bg: var(--bs-secondary-bg, #e9ecef);
+}
+#contributors_table #contributors_creator_name {
+  font-weight: 600;
+}
 /* institution: one line, cut with "..." (full name in the tooltip) */
 #contributors_table .contributor-institution-cell {
   overflow-wrap: normal;

@@ -39,12 +39,15 @@
       <tbody>
         <tr id="contributors_creator_row" class="table-light">
           <td class="text-muted"><i class="bi bi-lock" title="The creator is always the first author"></i></td>
+          {# plain text in the font, colour and position of the text in the
+             inputs of the other rows, one line cut with "..." (full value
+             in the tooltip) #}
           <td>
-            <span id="contributors_creator_name" class="fw-semibold text-break"></span>
+            <div id="contributors_creator_name" class="contributor-readonly"></div>
             <div><span class="badge text-bg-secondary fw-normal" id="contributors_creator_badge">Creator &middot; first author</span></div>
           </td>
-          <td class="small text-break" id="contributors_creator_email"></td>
-          <td class="small text-break" id="contributors_creator_institution"></td>
+          <td><div id="contributors_creator_email" class="contributor-readonly"></div></td>
+          <td><div id="contributors_creator_institution" class="contributor-readonly"></div></td>
           <td>
             {# creator_orcid has no field of its own: edited here #}
             <input type="text" class="form-control form-control-sm contributor-orcid" id="contributors_creator_orcid"
