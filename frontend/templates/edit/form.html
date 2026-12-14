@@ -19,6 +19,17 @@
        one table, shown at the end of the global attributes
        (edit/contributors.html) #}
     {% set contributor_atts = ["contributor_name", "contributor_email", "contributor_institution", "contributor_role", "contributor_orcid", "creator_orcid"] %}
+    {# creator_type is shown right below creator_name (wherever that is) #}
+    {% set creator_type = namespace(value='') %}
+    {% for x in (data.xml['dataset'].get('addAttributes') or {}).get('att') or [] %}
+      {% if x['@name'] == 'creator_type' %}{% set creator_type.value = x['#text'] %}{% endif %}
+    {% endfor %}
+    {% macro creator_type_field() %}
+      {% with field_value=creator_type.value, field_id="global_creator_type", field_label="creator_type",
+              required=True, disabled=False %}
+        {% include 'edit/field.html' %}
+      {% endwith %}
+    {% endmacro %}
     {% for el in data.xml['dataset'] %}
       {% if el == 'sourceUrl' %}   
         <div class="card mb-3">
@@ -45,6 +56,8 @@
                 <input type="hidden" id="global_license_uri_hidden" name="license_uri" value="{{x['#text']}}">
               {% elif x['@name'] in contributor_atts %}
                 {# shown once, at the end (edit/contributors.html) #}
+              {% elif x['@name'] == 'creator_type' %}
+                {# shown below creator_name #}
               {% elif x['@name'] == 'keywords_vocabulary' %}
                 {# set on save from the keywords picker (see edit.js) - not user-editable #}
                 <input type="hidden" id="global_keywords_vocabulary" name="keywords_vocabulary" value="{{x['#text']}}">
@@ -57,12 +70,16 @@
                       disabled=x['@name'] in ['sourceUrl','cdm_data_type', 'cdm_timeseries_variables', 'standard_name_vocabulary']%}
                 {% include 'edit/field.html' %}
               {% endwith %}
+              {% if x['@name'] == 'creator_name' %}{{ creator_type_field() }}{% endif %}
               {% endif %}
             {% endfor %}
 
             {% for z in global_required%}
               {% if z in contributor_atts %}
                 {# shown once, at the end (edit/contributors.html) #}
+              {% elif z == 'creator_type' %}
+                {# below creator_name: the one in the XML, or the missing
+                   creator_name added here #}
               {% elif z not in atts %}
                   {% with field_id="global_"+z,
                           field_label=z,
@@ -72,6 +89,7 @@
                         {% if z!='cdm_timeseries_variables' or data['dataset']['cdm_data_type']!='Other'%}
                           {% include 'edit/field.html' %}
                         {% endif %}
+                        {% if z == 'creator_name' %}{{ creator_type_field() }}{% endif %}
 
                   {% endwith %} 
               {% endif %}
