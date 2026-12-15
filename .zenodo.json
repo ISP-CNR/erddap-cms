@@ -1,1 +1,11 @@
-
+{
+  "title": "ERDDAP-CMS: a web application for the management of the ERDDAP data server",
+  "upload_type": "software",
+  "description": "Web application to simplify the usage and management of the ERDDAP data server: dataset upload (CSV, netCDF, h5), ACDD metadata editor, validation and publication, ISO 19139 export compatible with GeoNetwork, per-dataset user permissions. Developed at CNR-ISP and adopted by the Italian Arctic Data Center (PNRR ITINERIS) and the POLARIN Data Hub.",
+  "creators": [
+    {"name": "Cavaliere, Alice", "affiliation": "CNR - Istituto di Scienze Polari", "orcid": "0000-0002-2864-6028"},
+    {"name": "Verazzo, Giulio", "affiliation": "CNR - Istituto di Scienze Polari"}
+  ],
+  "license": "GPL-3.0",
+  "keywords": ["ERDDAP", "metadata", "ACDD", "FAIR data", "polar data", "research infrastructure"],
+ }
