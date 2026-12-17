@@ -1,8 +1,20 @@
+{#- Every ERDDAP dataType, so that saving the form never changes a variable's
+    type: a type missing from the list used to fall back to the first option
+    (int). A value that is not an ERDDAP type is kept as it is, marked. -#}
+{%- set current = (field_value or '')|trim -%}
+{%- set common_types = ['int', 'byte', 'float', 'double', 'String'] -%}
+{%- set other_types = ['boolean', 'char', 'short', 'long', 'ubyte', 'ushort', 'uint', 'ulong'] -%}
 <label for="{{field_id}}" class="form-label">{{field_label}}</label>
-<select class="form-select" id="{{field_id}}" name="{{field_label}}" value="{{field_value}}" data-varnum="{{var_num}}" data-var="true">
-  <option value="int" {% if field_value == "int" %}selected{% endif %}>int</option>
-  <option value="byte" {% if field_value == "byte" %}selected{% endif %}>byte</option>
-  <option value="float"  {% if field_value == "float" %}selected{% endif %}>float</option>
-  <option value="double" {% if field_value == "double" %}selected{% endif %}>double</option>
-  <option value="String"  {% if field_value == "String" %}selected{% endif %}>String</option>
+<select class="form-select" id="{{field_id}}" name="{{field_label}}" value="{{current}}" data-varnum="{{var_num}}" data-var="true">
+  {%- if current and current not in common_types and current not in other_types %}
+  <option value="{{current}}" selected>{{current}} (not an ERDDAP type)</option>
+  {%- endif %}
+  {%- for t in common_types %}
+  <option value="{{t}}" {% if current == t %}selected{% endif %}>{{t}}</option>
+  {%- endfor %}
+  <optgroup label="Other ERDDAP types">
+    {%- for t in other_types %}
+    <option value="{{t}}" {% if current == t %}selected{% endif %}>{{t}}</option>
+    {%- endfor %}
+  </optgroup>
 </select>
