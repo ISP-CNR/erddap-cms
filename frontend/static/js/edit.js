@@ -16,6 +16,46 @@ if(textArea) {
 // get the dataset metadata as a JS object
 const datasetObj = dataset;
 
+// ERDDAP reads an <att> without type= as a String, and refuses a String
+// scale_factor or add_offset (the dataset then no longer loads). The form
+// only has text boxes, so the type of every attribute is remembered here,
+// before generateXMLfromForm overwrites datasetObj, and written back on save.
+function attTypesOf(addAttributes) {
+  const types = {};
+  let atts = (addAttributes && addAttributes.att) || [];
+  if (!Array.isArray(atts)) atts = [atts];
+  atts.forEach(a => { if (a && a['@type']) types[a['@name']] = a['@type']; });
+  return types;
+}
+
+function variableAttTypes(variables) {
+  const bySourceName = {};
+  let list = variables || [];
+  if (!Array.isArray(list)) list = [list];
+  list.forEach(v => {
+    if (v && typeof v.sourceName === 'string') bySourceName[v.sourceName] = attTypesOf(v.addAttributes);
+  });
+  return bySourceName;
+}
+
+const ORIGINAL_ATT_TYPES = {
+  global: attTypesOf(datasetObj.dataset.addAttributes),
+  dataVariable: variableAttTypes(datasetObj.dataset.dataVariable),
+  axisVariable: variableAttTypes(datasetObj.dataset.axisVariable),
+};
+
+// packing attributes must be numeric even when the type was already lost
+// (files saved by the form before this fix)
+const NUMERIC_ATT_DEFAULT_TYPES = { scale_factor: 'double', add_offset: 'double' };
+
+function attForXML(name, value, types) {
+  const att = { "@name": name };
+  const type = (types && types[name]) || NUMERIC_ATT_DEFAULT_TYPES[name];
+  if (type) att["@type"] = type;
+  att["#"] = value;
+  return { "att": att };
+}
+
 // Save errors are shown in a red box under the dataset title: the page is
 // reloaded only when the server actually saved, so nothing typed is lost.
 function showSaveError(message) {
@@ -264,14 +304,18 @@ function getDataVariablesForXML(dataVariables) { //dataVariables is an object
 }
 
 
-function getDataVarAttrObjectForXML(dataVarAttributes) { //dataVarAttributes is an object
+// typesBySourceName: ORIGINAL_ATT_TYPES.dataVariable or .axisVariable;
+// variables: the form's variables (same keys), to find each one's sourceName
+function getDataVarAttrObjectForXML(dataVarAttributes, typesBySourceName, variables) { //dataVarAttributes is an object
   let newDataVarAttributes = {};
 
   Object.keys(dataVarAttributes).forEach(key => {
     
     let tempArray = dataVarAttributes[key];
+    const sourceName = variables && variables[key] ? variables[key].sourceName : undefined;
+    const types = (typesBySourceName && typesBySourceName[sourceName]) || {};
     //skip empty field before save
-    tempArray = tempArray.filter(x =>  x.value !== "").map(x => { return { "att": { "@name" : x.name , "#" : x.value }}}); //.filter(x =>  x.name !== "")
+    tempArray = tempArray.filter(x =>  x.value !== "").map(x => attForXML(x.name, x.value, types));
     let tempObject = { '#' : tempArray }
 
     newDataVarAttributes[key] = tempObject;
@@ -377,10 +421,10 @@ function generateXMLfromForm() {
   const axisVarAttributes = groupElementsByCommonAttribute(dataxisVarAttributesInputs, 'data-varnum');
 
   const newDataVariables = getDataVariablesForXML(dataVariables);
-  const newDataVarAttributes = getDataVarAttrObjectForXML(dataVarAttributes);
+  const newDataVarAttributes = getDataVarAttrObjectForXML(dataVarAttributes, ORIGINAL_ATT_TYPES.dataVariable, newDataVariables);
 
   const newAxisVariables = getDataVariablesForXML(axisVariables);
-  const newAxisVarAttributes = getDataVarAttrObjectForXML(axisVarAttributes);
+  const newAxisVarAttributes = getDataVarAttrObjectForXML(axisVarAttributes, ORIGINAL_ATT_TYPES.axisVariable, newAxisVariables);
 
   // keywords picked from the GCMD list: declare the vocabulary (ACDD
   // keywords_vocabulary) so ERDDAP and GeoNetwork know what they are
@@ -430,12 +474,7 @@ function generateXMLfromForm() {
       : (el === licenseInput ? licenseForXML : el.value);
     if (value != "") {
   
-      const globalAttr = {
-        "att": {
-          "@name": el.name,
-          "#": value
-        }
-      };
+      const globalAttr = attForXML(el.name, value, ORIGINAL_ATT_TYPES.global);
   
       data.dataset.addAttributes['#'].push(globalAttr);
     }
