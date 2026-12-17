@@ -100,6 +100,13 @@ async function postSave(id, text, onSaved) {
   }
 }
 
+// name of a field the form refuses, for the "Not saved" message: a field of
+// a variable card (dataType, units...) also says which variable it belongs to
+function invalidFieldLabel(el) {
+  const name = el.name || el.id;
+  return el.closest('.card[id^="collapsible_"]') ? `${name} of variable "${variableNameOf(el)}"` : name;
+}
+
 function save(id) {
 
   var tabEl = document.querySelector('button[data-bs-toggle="tab"].active');
@@ -118,7 +125,7 @@ function save(id) {
         // (only fields of this form: "New attribute name" belongs to another)
         const problems = [...form.querySelectorAll(':invalid')]
           .filter(el => el.form === form && el.validationMessage)
-          .map(el => `${el.name || el.id}: ${el.validationMessage}`);
+          .map(el => `${invalidFieldLabel(el)}: ${el.validationMessage}`);
         showSaveError(`Not saved: ${[...new Set(problems)].join(' ')}`);
         return;
     }

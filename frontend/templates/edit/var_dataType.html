@@ -1,13 +1,15 @@
 {#- Every ERDDAP dataType, so that saving the form never changes a variable's
     type: a type missing from the list used to fall back to the first option
-    (int). A value that is not an ERDDAP type is kept as it is, marked. -#}
+    (int). Only ERDDAP types can be saved: a value that is not one shows an
+    empty, required choice, so the form refuses to save until a type is picked. -#}
 {%- set current = (field_value or '')|trim -%}
 {%- set common_types = ['int', 'byte', 'float', 'double', 'String'] -%}
 {%- set other_types = ['boolean', 'char', 'short', 'long', 'ubyte', 'ushort', 'uint', 'ulong'] -%}
+{%- set unsupported = current and current not in common_types and current not in other_types -%}
 <label for="{{field_id}}" class="form-label">{{field_label}}</label>
-<select class="form-select" id="{{field_id}}" name="{{field_label}}" value="{{current}}" data-varnum="{{var_num}}" data-var="true">
-  {%- if current and current not in common_types and current not in other_types %}
-  <option value="{{current}}" selected>{{current}} (not an ERDDAP type)</option>
+<select class="form-select{% if unsupported %} is-invalid{% endif %}" id="{{field_id}}" name="{{field_label}}" value="{{current}}" data-varnum="{{var_num}}" data-var="true" required>
+  {%- if unsupported %}
+  <option value="" selected disabled>Choose a type ("{{current}}" is not an ERDDAP type)</option>
   {%- endif %}
   {%- for t in common_types %}
   <option value="{{t}}" {% if current == t %}selected{% endif %}>{{t}}</option>
@@ -18,3 +20,6 @@
     {%- endfor %}
   </optgroup>
 </select>
+{%- if unsupported %}
+<div class="invalid-feedback">"{{current}}" is not an ERDDAP data type: choose one before saving.</div>
+{%- endif %}

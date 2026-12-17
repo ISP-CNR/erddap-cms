@@ -34,10 +34,20 @@ def test_whitespace_around_the_value_is_ignored():
     assert selected(render(" boolean\n")) == ["boolean"]
 
 
-def test_unknown_value_is_kept_and_marked():
+def test_unknown_value_cannot_be_saved():
+    # only ERDDAP types: the unknown value is not offered, an empty required
+    # choice is selected instead, so the form is invalid until one is picked
     html = render("bool")
-    assert selected(html) == ["bool"]
-    assert "(not an ERDDAP type)" in html
+    assert selected(html) == [""]
+    assert '<option value="bool"' not in html
+    assert re.search(r'<option value="" selected disabled>', html)
+    assert re.search(r'<select[^>]*\srequired>', html)
+    assert "is-invalid" in html
+
+
+def test_erddap_type_is_not_marked_invalid():
+    assert "is-invalid" not in render("boolean")
+    assert 'value="" selected' not in render("boolean")
 
 
 def test_no_value_selects_nothing_explicitly():
