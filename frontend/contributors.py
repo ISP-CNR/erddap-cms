@@ -34,11 +34,12 @@ ISO_ROLES = {
 DEFAULT_ROLE = "author"
 
 # DOI (DataCite): these roles are creators (authors), every other role is a
-# DataCite contributor of the given contributorType
-DOI_AUTHOR_ROLES = ("author", "principalInvestigator", "pointOfContact", "custodian")
+# DataCite contributor of the given contributorType. Same tables as the
+# GeoNetwork DataCite crosswalk that writes the DOIs (iso19139
+# formatter/datacite/view.xsl: creatorRoles and contributorTypes).
+DOI_AUTHOR_ROLES = ("author", "principalInvestigator", "pointOfContact", "custodian", "originator")
 DATACITE_CONTRIBUTOR_TYPES = {
-    "originator": "Producer",
-    "processor": "Editor",
+    "processor": "DataCurator",
     "resourceProvider": "Distributor",
     "owner": "RightsHolder",
 }
