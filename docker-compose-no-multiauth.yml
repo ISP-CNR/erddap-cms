@@ -1,7 +1,7 @@
 services:
 
   db:
-    image: postgres:latest
+    image: postgres:16.15
     container_name: isp-erddap-db
     environment:
       POSTGRES_USER: erddap
